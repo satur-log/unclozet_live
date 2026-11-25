@@ -9,13 +9,13 @@ import { mergeLegacyData } from "../app/dashboard-v2/legacy-import";
 import { createShippingWorkbook, createWorkbook } from "../app/dashboard-v2/workbook";
 import {
   addBroadcast, addCustomerCheck, confirmPreviousInfo, customerCheckCount, customerLastOrderedAt, customerOrderHistory, customerStatusLabel, deleteBroadcast, deleteCustomer,
-  deleteCustomerCheck, editCustomer, editCustomerCheck, editOrder, exportReadyOrders, importCustomers, registerOrder, resolveConflict, restoreOrder, revertToWaiting,
+  deleteCustomerCheck, editCustomer, editCustomerCheck, editOrder, exportReadyOrders, importCustomers, registerOrder, resolveConflict, restoreOrder, revertToWaiting, sortByReadyTime,
   customerDuplicateGroups, customerFor, dismissOrderSuggestion, ensureCustomer, linkOrderToCustomer, markCustomerDistinct, mergeCustomers, orderCustomerSuggestions, saveSettlement, setCustomerBlocked, splitCustomer,
 } from "../app/dashboard-v2/model";
 import { createMockState } from "../app/dashboard-v2/mock-data";
 import { hasMeaningfulDashboardChange, isDashboardState, loadMockState, saveMockState, STORAGE_KEY } from "../app/dashboard-v2/repository";
 import { mergeDashboardStates } from "../app/dashboard-v2/remote-repository";
-import type { DashboardState, Delivery } from "../app/dashboard-v2/types";
+import type { DashboardState, Delivery, Order } from "../app/dashboard-v2/types";
 
 const info = (room = "101"): Delivery => ({ name: "테스트가람", address: `테스트시 가상구 샘플로 0 ${room}호`, phone: "010-1234-5678" });
 function emptyState(): DashboardState { return { version: 2, broadcasts: [], customers: [] }; }
@@ -564,4 +564,21 @@ test("CSS는 색과 글자 크기를 tokens.css에서만 가져온다", () => {
     assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b/g), null, `${file}: 색은 --uc-* 토큰으로`);
     assert.deepEqual(css.match(/font-size:\s*[\d.]+px/g), null, `${file}: 글자 크기는 --uc-fs-* 토큰으로`);
   }
+});
+
+test("출력 대기가 된 시각을 남기고, 출력 대기·완료 탭은 그 시각이 최근인 것부터 보여 준다", () => {
+  const at = "2026-11-25T00:00:00.000Z";
+  const order = (n: number): Order => ({ id: `o${n}`, instagramId: `user${n}`, settlementId: `s${n}`, delivery: info(String(n)), status: "READY", registrationConfirmed: true, sourceText: "주문서", extractionWarnings: [], conflict: null });
+  let state: DashboardState = { version: 2, customers: [], broadcasts: [{ id: "b", title: "방송", memo: "", memoDraft: "", orderDraft: "", settlementErrors: [], createdAt: at, updatedAt: at,
+    settlements: [1, 2].map((n) => ({ id: `s${n}`, instagramId: `user${n}`, quantity: 1, total: 10000, items: ["상품"] })), orders: [{ ...order(1), readyAt: "2026-11-24T09:00:00.000Z" }, order(2)] }] };
+  state = exportReadyOrders(state, "b", () => {});
+  const done = state.broadcasts[0].orders;
+  assert.ok(done.every((o) => o.status === "COMPLETED"));
+  assert.equal(done[0].readyAt, "2026-11-24T09:00:00.000Z");
+  state = restoreOrder(state, "b", "o2");
+  assert.ok(state.broadcasts[0].orders.find((o) => o.id === "o2")!.readyAt);
+  state = revertToWaiting(state, "b", "o2");
+  assert.equal(state.broadcasts[0].orders.find((o) => o.id === "o2")!.readyAt, undefined);
+  const list = [order(1), { ...order(2), readyAt: "2026-11-25T01:00:00.000Z" }, { ...order(3), status: "COMPLETED" as const, readyAt: "2026-11-25T02:00:00.000Z" }];
+  assert.deepEqual(sortByReadyTime(list).map((o) => o.id), ["o3", "o2", "o1"]);
 });

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Plus, Search, X } from "lucide-react";
 import {
   addBroadcast, addCustomerCheck, confirmPreviousInfo, customerCheckCount, customerFor, customerLastOrderedAt, customerStatusLabel, dismissOrderSuggestion, ensureCustomer, linkOrderToCustomer, orderCustomerSuggestions, setCustomerBlocked, deleteBroadcast, deliveryIssues, editOrder, exportReadyOrders, matchOrder, matchingCandidates, orderIssues,
-  registerOrder, renameBroadcast, resolveConflict, restoreOrder, revertToWaiting, saveDraft, saveSettlement, statusLabels, type CustomerSuggestion,
+  registerOrder, renameBroadcast, resolveConflict, restoreOrder, revertToWaiting, saveDraft, sortByReadyTime, saveSettlement, statusLabels, type CustomerSuggestion,
 } from "./model";
 import { analyzeSettlement } from "./settlement";
 import type { Broadcast, Customer, Delivery, Order, OrderStatus } from "./types";
@@ -125,8 +125,9 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
   const list = useMemo(() => {
     if (!broadcast) return [];
     const q = query.trim().toLowerCase();
-    return broadcast.orders.filter((order) => (view === "ALL" || (view === "SUGGESTED" ? suggestions.has(order.id) : view === "ISSUES" ? needsReview(broadcast, order) : order.status === view))
+    const filtered = broadcast.orders.filter((order) => (view === "ALL" || (view === "SUGGESTED" ? suggestions.has(order.id) : view === "ISSUES" ? needsReview(broadcast, order) : order.status === view))
       && (!q || order.instagramId.toLowerCase().includes(q) || Boolean(order.delivery?.name.includes(query.trim()))));
+    return view === "READY" || view === "COMPLETED" ? sortByReadyTime(filtered) : filtered;
   }, [broadcast, view, query, suggestions]);
 
   if (!broadcast) return <div className="gbx-empty"><strong>방송 작업을 찾을 수 없어요.</strong><Link href={broadcastsV2Path(basePath)}>방송 목록으로</Link></div>;

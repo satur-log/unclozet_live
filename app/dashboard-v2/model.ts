@@ -68,8 +68,25 @@ function updateCustomer(state: DashboardState, instagramId: string, delivery: De
   return [{ id: id(), instagramId, delivery: { ...delivery }, updatedAt: now(), lastOrderedAt: orderedAt, blocked: false, legacyCheckCount: 0, checkHistory: [] }, ...state.customers];
 }
 
+// 상태가 바뀐 주문에 그 시각을 남긴다. 어느 경로로 바뀌든 여기서 한 번에 처리한다.
+function stampStatus(previous: Order | undefined, order: Order, at: string): Order {
+  if (previous?.status === order.status) return order;
+  if (order.status === "READY") return { ...order, readyAt: at };
+  if (order.status === "COMPLETED") return order;
+  const { readyAt: _readyAt, ...rest } = order;
+  return rest;
+}
+
 function replaceBroadcast(state: DashboardState, broadcast: Broadcast): DashboardState {
-  return { ...state, broadcasts: state.broadcasts.map((b) => b.id === broadcast.id ? { ...broadcast, updatedAt: now() } : b) };
+  const at = now();
+  const before = new Map(state.broadcasts.find((b) => b.id === broadcast.id)?.orders.map((o) => [o.id, o]));
+  const orders = broadcast.orders.map((order) => stampStatus(before.get(order.id), order, at));
+  return { ...state, broadcasts: state.broadcasts.map((b) => b.id === broadcast.id ? { ...broadcast, orders, updatedAt: at } : b) };
+}
+
+/** 출력 대기·완료 탭의 순서. 출력 대기가 된 시각이 최근인 주문이 위로 오고, 시각이 없는 예전 주문은 정산 입력 순으로 뒤에 둔다. */
+export function sortByReadyTime(orders: Order[]) {
+  return [...orders].sort((a, b) => (b.readyAt ?? "").localeCompare(a.readyAt ?? ""));
 }
 
 function getBroadcast(state: DashboardState, broadcastId: string) {

@@ -30,6 +30,8 @@ export type Order = {
   delivery: Delivery | null;
   shippingMessage?: string;
   status: OrderStatus;
+  /** 출력 대기가 된 시각. 출력 대기·완료 탭은 이 시각이 최근인 것부터 보여 준다. */
+  readyAt?: string;
   registrationConfirmed: boolean;
   sourceText: string;
   extractionWarnings: string[];
