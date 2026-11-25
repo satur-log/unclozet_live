@@ -3,7 +3,7 @@ import { normalizePhoneNumber } from "../dashboard-v2/shipping-parser";
 import { createShippingWorkbook, createWorkbook } from "../dashboard-v2/workbook";
 import type { OrderStatus } from "../dashboard-v2/types";
 import { findOption, isSoldOut, priceCart, remainingStock, shortageOf, totalsFor, type PricedCart } from "./pricing";
-import type { CartLine, CustomerInput, GbOrder, GbOrderEvent, GbOrderItem, GbStockLog, GroupBuy, GroupBuyState } from "./types";
+import type { CartLine, CustomerInput, GbOrder, GbOrderEvent, GbOrderItem, GbStockLog, GroupBuy, GroupBuyState, GroupBuyStatus } from "./types";
 
 // Prototype "server". In production these become Supabase RPCs: the customer
 // site may call only getPublicGroupBuy / submitOrder / lookupOrders, and each
@@ -48,11 +48,39 @@ export function groupBuyBySlug(state: GroupBuyState, slug: string) {
   return state.groupBuys.find((item) => item.slug === slug) ?? null;
 }
 
+/** 주문 시작·마감 시각으로 정해지는 상태. */
+export function scheduledStatus(groupBuy: GroupBuy, now = new Date()): GroupBuyStatus {
+  if (now < new Date(groupBuy.opensAt)) return "draft";
+  return now > new Date(groupBuy.closesAt) ? "closed" : "open";
+}
+
+/** 직접 고른 상태가 아직 일정보다 우선하는지. 고른 뒤 주문 시작이나 마감 시각이 지나면 다시 일정대로 바뀐다.
+ *  예전 공구(statusSetAt 없음)는 진행만 일정대로 보고, 준비·마감은 직접 고른 것으로 둔다. */
+export function isStatusOverridden(groupBuy: GroupBuy, now = new Date()) {
+  if (!groupBuy.statusSetAt) return groupBuy.status !== "open";
+  const setAt = new Date(groupBuy.statusSetAt);
+  return ![groupBuy.opensAt, groupBuy.closesAt].map((value) => new Date(value)).some((at) => at > setAt && at <= now);
+}
+
+/** 지금 상태. 평소에는 일정대로, 직접 바꿨으면 다음 일정 시각 전까지 고른 상태. */
+export function groupBuyStatus(groupBuy: GroupBuy, now = new Date()): GroupBuyStatus {
+  return isStatusOverridden(groupBuy, now) ? groupBuy.status : scheduledStatus(groupBuy, now);
+}
+
+/** 직접 고른 상태가 일정대로 돌아가는 시각. 없으면 null. */
+export function statusOverrideEndsAt(groupBuy: GroupBuy, now = new Date()) {
+  if (!groupBuy.statusSetAt || !isStatusOverridden(groupBuy, now)) return null;
+  return [groupBuy.opensAt, groupBuy.closesAt].filter((value) => new Date(value) > now).sort()[0] ?? null;
+}
+
+/** 고객에게 숨기는 공구. 직접 준비(비공개)로 둔 경우뿐이고, 일정상 시작 전인 공구는 오픈 예정으로 보인다. */
+export const isPrivateGroupBuy = (groupBuy: GroupBuy, now = new Date()) => isStatusOverridden(groupBuy, now) && groupBuy.status === "draft";
+
 export type Availability = { orderable: boolean; reason: "open" | "draft" | "not-open" | "closed" | "sold-out" };
 export function availability(groupBuy: GroupBuy, now = new Date()): Availability {
-  if (groupBuy.status === "draft") return { orderable: false, reason: "draft" };
-  if (groupBuy.status === "closed" || now > new Date(groupBuy.closesAt)) return { orderable: false, reason: "closed" };
-  if (now < new Date(groupBuy.opensAt)) return { orderable: false, reason: "not-open" };
+  const status = groupBuyStatus(groupBuy, now);
+  if (status === "draft") return { orderable: false, reason: isPrivateGroupBuy(groupBuy, now) ? "draft" : "not-open" };
+  if (status === "closed") return { orderable: false, reason: "closed" };
   const options = groupBuy.products.flatMap((product) => product.options);
   if (options.length && options.every(isSoldOut)) return { orderable: false, reason: "sold-out" };
   return { orderable: true, reason: "open" };
@@ -573,7 +601,7 @@ export function newGroupBuy(now = new Date()): GroupBuy {
     id: uid(), slug: `gb-${now.getMonth() + 1}${String(now.getDate()).padStart(2, "0")}-${Math.random().toString(36).slice(2, 6)}`,
     title: "새 공구", description: "", imageUrl: "", policyText: DEFAULT_POLICY, notices: "", checkoutNotice: "", completionNotice: "", opensAt: iso(now), closesAt: iso(close),
     shippingFee: 3500, freeShippingThreshold: 50000, discountTiers: [],
-    bankName: "", bankAccount: "", bankHolder: "", paymentDueHours: 24, status: "draft",
+    bankName: "", bankAccount: "", bankHolder: "", paymentDueHours: 24, status: "draft", statusSetAt: iso(now),
     products: [{ ...newProduct(), name: "상품 1", options: [{ id: uid(), name: "기본", price: 10000, stockQty: null, orderedQty: 0, lowStockAlert: 5 }] }],
     createdAt: iso(now),
   };
@@ -593,7 +621,7 @@ export function createGroupBuy(state: GroupBuyState, now = new Date()) {
 export function duplicateGroupBuy(state: GroupBuyState, groupBuyId: string, now = new Date()) {
   const source = getGroupBuy(state, groupBuyId);
   const fresh = newGroupBuy(now);
-  const groupBuy: GroupBuy = { ...source, id: fresh.id, slug: fresh.slug, title: `${source.title} (복제)`, status: "draft", opensAt: fresh.opensAt, closesAt: fresh.closesAt, createdAt: fresh.createdAt, products: source.products.map((product) => ({ ...product, id: uid(), detailBlocks: product.detailBlocks.map((block) => ({ ...block, id: uid() })), options: product.options.map((option) => ({ ...option, id: uid(), orderedQty: 0 })) })) };
+  const groupBuy: GroupBuy = { ...source, id: fresh.id, slug: fresh.slug, title: `${source.title} (복제)`, status: "draft", statusSetAt: fresh.statusSetAt, opensAt: fresh.opensAt, closesAt: fresh.closesAt, createdAt: fresh.createdAt, products: source.products.map((product) => ({ ...product, id: uid(), detailBlocks: product.detailBlocks.map((block) => ({ ...block, id: uid() })), options: product.options.map((option) => ({ ...option, id: uid(), orderedQty: 0 })) })) };
   return { state: { ...state, groupBuys: [groupBuy, ...state.groupBuys] }, groupBuyId: groupBuy.id };
 }
 
@@ -610,7 +638,7 @@ export function saveGroupBuy(state: GroupBuyState, draft: GroupBuy) {
   const options = draft.products.flatMap((product) => product.options);
   if (options.some((option) => !option.name.trim() || !Number.isFinite(option.price) || option.price < 0)) throw new GroupBuyError("INVALID", "옵션 이름과 0원 이상의 가격을 입력하세요.");
   if (options.some((option) => option.stockQty != null && (!Number.isInteger(option.stockQty) || option.stockQty < 0))) throw new GroupBuyError("INVALID", "재고 수량은 0 이상의 정수로 입력하세요.");
-  if (draft.status === "open" && (!draft.bankName.trim() || !draft.bankAccount.trim() || !draft.bankHolder.trim())) throw new GroupBuyError("INVALID", "진행 상태로 바꾸려면 입금 계좌를 입력하세요.");
+  if (groupBuyStatus(draft) === "open" && (!draft.bankName.trim() || !draft.bankAccount.trim() || !draft.bankHolder.trim())) throw new GroupBuyError("INVALID", "진행 상태로 바꾸려면 입금 계좌를 입력하세요.");
   const ordered = new Map(current.products.flatMap((product) => product.options).map((option) => [option.id, option.orderedQty]));
   const kept = new Set(options.map((option) => option.id));
   const usedOptionIds = new Set(state.orders.filter((order) => order.groupBuyId === draft.id && !order.cancelledAt).flatMap((order) => order.items.map((item) => item.optionId)));

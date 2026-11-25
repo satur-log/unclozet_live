@@ -8,7 +8,7 @@ import { ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Copy
 import { Shell } from "../dashboard-v2/shell";
 import {
   adjustStock, allOrdersWorkbook, ORDER_STAGE_LABEL, orderStage, stockWorkbook, type OrderStage, cancelOrder, confirmPayments, COURIERS, createGroupBuy, differenceSmsText, duplicateGroupBuy, editOrderDelivery, editOrderItems, exportReadyOrders,
-  groupBuyStatusLabels, paymentGuideText, reexportOrders, resetLookupPin, restoreGroupBuy, revertPayment, setSellerNote, setTracking, smsHref, statusLabels, stockReport,
+  groupBuyStatus, groupBuyStatusLabels, isPrivateGroupBuy, paymentGuideText, reexportOrders, resetLookupPin, restoreGroupBuy, revertPayment, setSellerNote, setTracking, smsHref, statusLabels, stockReport,
   dailyFlow, GroupBuyError, readyAllocation, readyItemsReport, setSoldOut, trackingUrl, type DeliveryFields, type ReadyItemRow, type StockRow,
 } from "./model";
 import { ManualOrderV2, TrackingImportV2 } from "./dialogs-v2";
@@ -42,10 +42,11 @@ function StatusPill({ status }: { status: GroupBuy["status"] }) {
 }
 
 function dday(groupBuy: GroupBuy, now: Date) {
-  if (groupBuy.status === "draft") return "준비 중";
+  const status = groupBuyStatus(groupBuy, now);
+  if (status === "draft") return isPrivateGroupBuy(groupBuy, now) ? "준비 중" : "오픈 전";
+  if (status === "closed") return "마감됨";
   const ms = new Date(groupBuy.closesAt).getTime() - now.getTime();
-  if (groupBuy.status === "closed" || ms <= 0) return "마감됨";
-  if (now < new Date(groupBuy.opensAt)) return "오픈 전";
+  if (ms <= 0) return "마감 시각 지남";
   const days = Math.floor(ms / 86_400_000);
   return days >= 1 ? `마감 D-${days}` : `마감 ${Math.max(1, Math.floor(ms / 3_600_000))}시간 전`;
 }
@@ -92,7 +93,7 @@ function ListPage({ state }: { state: GroupBuyState }) {
   const now = new Date();
   function create() { let id = ""; if (run((current) => { const result = createGroupBuy(current); id = result.groupBuyId; return result.state; }, "새 공구를 만들었어요. 설정을 채워주세요.")) router.push(`${adminPath(id)}?tab=settings`); }
   function duplicate(groupBuyId: string) { let id = ""; if (run((current) => { const result = duplicateGroupBuy(current, groupBuyId); id = result.groupBuyId; return result.state; }, "상품·옵션을 복제했어요.")) router.push(`${adminPath(id)}?tab=settings`); }
-  const groupBuys = [...state.groupBuys].sort((a, b) => (a.status === "closed" ? 1 : 0) - (b.status === "closed" ? 1 : 0) || b.createdAt.localeCompare(a.createdAt));
+  const groupBuys = [...state.groupBuys].sort((a, b) => (groupBuyStatus(a, now) === "closed" ? 1 : 0) - (groupBuyStatus(b, now) === "closed" ? 1 : 0) || b.createdAt.localeCompare(a.createdAt));
 
   return <>
     <header className="gbx-head">
@@ -108,7 +109,7 @@ function ListPage({ state }: { state: GroupBuyState }) {
         <Link href={adminPath(groupBuy.id)} className="gbx-list-row">
           {cover ? <img src={cover} alt="" /> : <ProductThumb name={groupBuy.title} imageUrl="" size={64} />}
           <div className="gbx-list-main">
-            <div><StatusPill status={groupBuy.status} /><strong>{groupBuy.title}</strong></div>
+            <div><StatusPill status={groupBuyStatus(groupBuy, now)} /><strong>{groupBuy.title}</strong></div>
             <span>{shortDate(groupBuy.opensAt)} – {shortDate(groupBuy.closesAt)} · {dday(groupBuy, now)}</span>
           </div>
           <dl className="gbx-list-stats">
@@ -150,7 +151,7 @@ function DetailPage({ state, groupBuyId, initialTab }: { state: GroupBuyState; g
     <nav className="gbx-crumb"><Link href={adminPath()}>공구</Link><ChevronRight /><span>{groupBuy.title}</span></nav>
     <header className="gbx-head detail">
       <div>
-        <div className="gbx-title"><StatusPill status={groupBuy.status} /><h1>{groupBuy.title}</h1></div>
+        <div className="gbx-title"><StatusPill status={groupBuyStatus(groupBuy, now)} /><h1>{groupBuy.title}</h1></div>
         <p className="gbx-meta">{longDateTime(groupBuy.opensAt)} – {longDateTime(groupBuy.closesAt)} · <b>{dday(groupBuy, now)}</b> · 주문 {live.length}건 · 매출 <b className="red">{won(live.reduce((sum, order) => sum + order.total, 0))}</b></p>
       </div>
       <div className="gbx-head-actions">

@@ -78,6 +78,8 @@ export type GroupBuy = {
   bankHolder: string;
   paymentDueHours: number;
   status: GroupBuyStatus;
+  /** 판매자가 상태를 직접 바꾼 시각. 다음 주문 시작·마감 시각이 오기 전까지 고른 상태가 일정보다 우선한다. */
+  statusSetAt?: string;
   products: GbProduct[];
   createdAt: string;
 };

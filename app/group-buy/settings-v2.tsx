@@ -3,12 +3,12 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Copy, GripVertical, ImagePlus, Trash2, Type } from "lucide-react";
 import { stashDeletedGroupBuy, ToastContext, useCopy, useRun } from "./admin-v2-shared";
-import { deleteGroupBuy, saveGroupBuy } from "./model";
+import { deleteGroupBuy, groupBuyStatus, isStatusOverridden, saveGroupBuy, statusOverrideEndsAt } from "./model";
 import { useRouter } from "next/navigation";
 import { OptionsEditor, SizeChartEditor } from "./options-v2";
 import { uploadProductImage } from "./product-editor";
 import type { DetailBlock, GbProduct, GroupBuy, GroupBuyState } from "./types";
-import { orderLinkUrl, useAdminPath, won } from "./ui";
+import { dateTime, orderLinkUrl, useAdminPath, won } from "./ui";
 
 // 공구 관리 v2 설정. 고객이 보는 순서대로 묶었다:
 // 기본 정보(상세 상단) → 상품 옵션 → 상세페이지(본문·배송 안내) → 주문 안내(주문서·완료 화면·입금 계좌).
@@ -79,6 +79,12 @@ function SettingsNav({ dirty }: { dirty: boolean }) {
 }
 
 // ── 입력 조각 ────────────────────────────────────────────
+
+function statusHint(groupBuy: GroupBuy) {
+  if (!isStatusOverridden(groupBuy)) return "일정대로 바뀌어요";
+  const endsAt = statusOverrideEndsAt(groupBuy);
+  return endsAt ? `직접 변경 · ${dateTime(endsAt)}부터 일정대로` : "직접 변경";
+}
 
 function Field({ label, hint, children, wide = false }: { label: string; hint?: string; children: React.ReactNode; wide?: boolean }) {
   return <label className={`gbs-field ${wide ? "wide" : ""}`}><span className="gbs-label">{label}{hint ? <small>{hint}</small> : null}</span>{children}</label>;
@@ -226,8 +232,11 @@ export function SettingsV2({ state, groupBuy }: { state: GroupBuyState; groupBuy
           <Field label="주소 슬러그" hint="영문 소문자·숫자·하이픈">
             <span className="gbs-slug"><em>…/gb/</em><input value={draft.slug} onChange={(e) => set("slug", e.target.value.toLowerCase())} /><button type="button" className="gbx-icon-btn" title="주문서 링크 복사" aria-label="주문서 링크 복사" onClick={() => copy(orderLinkUrl(draft.slug), "주문서 링크")}><Copy /></button></span>
           </Field>
-          <Field label="상태">
-            <span className="gbs-segment" role="radiogroup" aria-label="상태">{([["draft", "준비", "비공개"], ["open", "진행", "주문 받기"], ["closed", "마감", "주문 막기"]] as const).map(([value, label, sub]) => <button key={value} type="button" role="radio" aria-checked={draft.status === value} className={draft.status === value ? "active" : ""} onClick={() => set("status", value)}>{label}<small>{sub}</small></button>)}</span>
+          <Field label="상태" hint={statusHint(draft)}>
+            <span className="gbs-segment" role="radiogroup" aria-label="상태">{([["draft", "준비", "비공개"], ["open", "진행", "주문 받기"], ["closed", "마감", "주문 막기"]] as const).map(([value, label, sub]) => {
+              const checked = groupBuyStatus(draft) === value;
+              return <button key={value} type="button" role="radio" aria-checked={checked} className={checked ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, status: value, statusSetAt: new Date().toISOString() }))}>{label}<small>{sub}</small></button>;
+            })}</span>
           </Field>
         </div>
         <div className="gbs-row">

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChevronLeft, ReceiptText } from "lucide-react";
-import { availability, groupBuyBySlug, type Availability } from "./model";
+import { availability, groupBuyBySlug, isPrivateGroupBuy, type Availability } from "./model";
 import { isSoldOut } from "./pricing";
 import { usePublicGroupBuy } from "./public-store";
 import type { GbProduct, GroupBuy } from "./types";
@@ -108,12 +108,12 @@ export function StoreHomePage({ slug }: { slug: string }) {
   const groupBuy = state ? groupBuyBySlug(state, slug) : null;
   const onlyProduct = groupBuy?.products.length === 1 ? groupBuy.products[0].id : null;
   // 상품이 하나뿐인 공구는 목록 없이 바로 상세로 보낸다.
-  useEffect(() => { if (onlyProduct && (groupBuy?.status !== "draft" || preview)) router.replace(productPath(slug, onlyProduct)); }, [onlyProduct, groupBuy?.status, preview, router, slug]);
+  useEffect(() => { if (onlyProduct && ((groupBuy && !isPrivateGroupBuy(groupBuy)) || preview)) router.replace(productPath(slug, onlyProduct)); }, [onlyProduct, groupBuy, preview, router, slug]);
   // 상세로 넘어가는 동안 공구 홈을 그리지 않는다(홈 화면이 잠깐 보였다 바뀌는 깜빡임 방지).
-  if (!state || (onlyProduct && (groupBuy?.status !== "draft" || preview))) return <div className="gb-customer"><p className="gb-center-note">불러오는 중…</p></div>;
+  if (!state || (onlyProduct && ((groupBuy && !isPrivateGroupBuy(groupBuy)) || preview))) return <div className="gb-customer"><p className="gb-center-note">불러오는 중…</p></div>;
   if (!groupBuy) return <MissingStore />;
   const open = availability(groupBuy, now);
-  if (groupBuy.status === "draft" && !preview) return <StoreFrame groupBuy={groupBuy} preview={false} open={open}><div className="gb-view-page"><ClosedNotice groupBuy={groupBuy} reason="draft" /></div></StoreFrame>;
+  if (isPrivateGroupBuy(groupBuy) && !preview) return <StoreFrame groupBuy={groupBuy} preview={false} open={open}><div className="gb-view-page"><ClosedNotice groupBuy={groupBuy} reason="draft" /></div></StoreFrame>;
   return <StoreFrame groupBuy={groupBuy} preview={preview} open={open}>
     <div className="gb-home">
       <section className="gb-banner">

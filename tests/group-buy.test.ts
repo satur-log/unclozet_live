@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import readXlsxFile from "read-excel-file/node";
-import { allOrdersWorkbook, kstDateTime, stockWorkbook, cancelOrder, confirmPayments, dailyFlow, deleteGroupBuy, readyAllocation, readyItemsReport, restoreGroupBuy, setSoldOut, detectTrackingColumns, editOrderItems, exportReadyOrders, lookupOrders, matchTrackingRows, revertPayment, saveGroupBuy, stockReport, submitOrder, trackingRowsFrom } from "../app/group-buy/model";
+import { statusOverrideEndsAt, newGroupBuy, isPrivateGroupBuy, groupBuyStatus, availability, allOrdersWorkbook, kstDateTime, stockWorkbook, cancelOrder, confirmPayments, dailyFlow, deleteGroupBuy, readyAllocation, readyItemsReport, restoreGroupBuy, setSoldOut, detectTrackingColumns, editOrderItems, exportReadyOrders, lookupOrders, matchTrackingRows, revertPayment, saveGroupBuy, stockReport, submitOrder, trackingRowsFrom } from "../app/group-buy/model";
 import { createSeedState } from "../app/group-buy/mock";
 import { priceCart } from "../app/group-buy/pricing";
 import { remoteAreaOf } from "../app/group-buy/remote-area";
@@ -280,4 +280,31 @@ test("전체 주문 엑셀: 한국 시간, 화면과 같은 상태 이름, 재�
   assert.match(String(rows[0][header.indexOf("주문일시")]), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   const stock = await readXlsxFile(Buffer.from(stockWorkbook(state, "gb-magic-pants").bytes));
   assert.equal(stock[0].data[0][0], "상품");
+});
+
+test("공구 상태: 일정대로 바뀌고, 직접 바꾸면 다음 일정 시각 전까지 고른 상태가 우선한다", () => {
+  const at = (value: string) => new Date(value);
+  const base = { ...newGroupBuy(at("2026-11-01T00:00:00Z")), opensAt: "2026-11-10T00:00:00.000Z", closesAt: "2026-11-20T00:00:00.000Z", bankName: "은행", bankAccount: "1", bankHolder: "예금주" };
+  // 새 공구는 직접 준비로 만들어 두지만, 주문 시작 시각이 오면 일정대로 열린다.
+  assert.equal(groupBuyStatus(base, at("2026-11-05T00:00:00Z")), "draft");
+  assert.equal(isPrivateGroupBuy(base, at("2026-11-05T00:00:00Z")), true);
+  assert.equal(groupBuyStatus(base, at("2026-11-15T00:00:00Z")), "open");
+  assert.equal(groupBuyStatus(base, at("2026-11-25T00:00:00Z")), "closed");
+  assert.equal(availability(base, at("2026-11-25T00:00:00Z")).reason, "closed");
+  // 진행 중에 직접 마감: 마감 시각까지 마감, 그 뒤로도 마감
+  const closedEarly = { ...base, status: "closed" as const, statusSetAt: "2026-11-15T00:00:00.000Z" };
+  assert.equal(groupBuyStatus(closedEarly, at("2026-11-16T00:00:00Z")), "closed");
+  assert.equal(statusOverrideEndsAt(closedEarly, at("2026-11-16T00:00:00Z")), "2026-11-20T00:00:00.000Z");
+  // 마감 후 직접 진행: 다음 일정이 없으니 계속 진행
+  const reopened = { ...base, status: "open" as const, statusSetAt: "2026-11-21T00:00:00.000Z" };
+  assert.equal(groupBuyStatus(reopened, at("2026-11-25T00:00:00Z")), "open");
+  assert.equal(availability(reopened, at("2026-11-25T00:00:00Z")).orderable, true);
+  // 일정상 시작 전은 고객에게 오픈 예정으로 보인다
+  const scheduled = { ...base, status: "open" as const, statusSetAt: "2026-11-01T00:00:00.000Z" };
+  assert.equal(groupBuyStatus(scheduled, at("2026-11-12T00:00:00Z")), "open");
+  // 예전 공구: 진행이던 것은 일정대로, 준비·마감은 직접 고른 것으로
+  const legacy = { ...base, statusSetAt: undefined };
+  assert.equal(groupBuyStatus({ ...legacy, status: "open" }, at("2026-11-25T00:00:00Z")), "closed");
+  assert.equal(groupBuyStatus({ ...legacy, status: "draft" }, at("2026-11-15T00:00:00Z")), "draft");
+  assert.equal(groupBuyStatus({ ...legacy, status: "closed" }, at("2026-11-15T00:00:00Z")), "closed");
 });
