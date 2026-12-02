@@ -61,7 +61,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--uc-ink); box-sha
 .v2-sidebar nav a.active .v2-icon { background: var(--uc-ink); color: var(--uc-surface); }
 .v2-mobile-head { display: none; }
 .v2-main { min-height: 100dvh; margin-left: var(--uc-w-sidebar); padding: var(--uc-space-48) clamp(32px, 5vw, 88px) var(--uc-space-80); }
-.v2-beta { display: inline-block; margin-left: var(--uc-space-6); padding: 1px 5px; border: 1px solid currentColor; border-radius: var(--uc-radius-3); font-size: var(--uc-fs-10); font-style: normal; font-weight: 600; letter-spacing: .02em; line-height: 1.4; opacity: .7; vertical-align: 1px; }
 
 /* 전체 안내와 복구 화면 */
 .v2-toast { position: fixed; z-index: var(--uc-z-notice); left: 50%; bottom: 28px; display: flex; align-items: center; gap: var(--uc-space-8); max-width: min(600px, 90vw); padding: var(--uc-space-12) var(--uc-space-14); border-radius: var(--uc-radius-4); background: var(--uc-ink); color: var(--uc-surface); font-size: var(--uc-fs-13); box-shadow: var(--uc-shadow-floating); transform: translateX(-50%); }

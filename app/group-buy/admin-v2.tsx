@@ -41,10 +41,11 @@ function StatusPill({ status }: { status: GroupBuy["status"] }) {
   return <span className={`gbx-pill gb-${status}`}>{groupBuyStatusLabels[status]}</span>;
 }
 
+/** 상태 배지 옆에 덧붙일 남은 기간. 배지와 같은 말(준비 중, 마감됨)은 되풀이하지 않는다. */
 function dday(groupBuy: GroupBuy, now: Date) {
   const status = groupBuyStatus(groupBuy, now);
-  if (status === "draft") return isPrivateGroupBuy(groupBuy, now) ? "준비 중" : "오픈 전";
-  if (status === "closed") return "마감됨";
+  if (status === "draft") return isPrivateGroupBuy(groupBuy, now) ? null : "오픈 전";
+  if (status === "closed") return null;
   const ms = new Date(groupBuy.closesAt).getTime() - now.getTime();
   if (ms <= 0) return "마감 시각 지남";
   const days = Math.floor(ms / 86_400_000);
@@ -52,10 +53,11 @@ function dday(groupBuy: GroupBuy, now: Date) {
 }
 const shortDate = (value: string) => { const d = new Date(value); return `${d.getMonth() + 1}.${d.getDate()}`; };
 
-/** 저장 위치 안내(개발용 파일인지 Supabase인지) */
+/** 저장 중 표시. 개발용 파일에 저장할 때만 저장 위치도 알린다. */
 function ProtoNote() {
   const sync = useGroupBuySync();
-  return <p className="gbx-proto">{sync.storage === "file" ? "개발용 · 이 컴퓨터의 파일(.data)에 저장돼요" : "시험 운영 중 · Supabase에 저장돼요"}{sync.saving ? " · 저장 중…" : ""}</p>;
+  if (sync.storage === "file") return <p className="gbx-proto">개발용 · 이 컴퓨터의 파일(.data)에 저장돼요{sync.saving ? " · 저장 중…" : ""}</p>;
+  return sync.saving ? <p className="gbx-proto">저장 중…</p> : null;
 }
 
 // ── 공구 목록 ────────────────────────────────────────────
@@ -110,7 +112,7 @@ function ListPage({ state }: { state: GroupBuyState }) {
           {cover ? <img src={cover} alt="" /> : <ProductThumb name={groupBuy.title} imageUrl="" size={64} />}
           <div className="gbx-list-main">
             <div><StatusPill status={groupBuyStatus(groupBuy, now)} /><strong>{groupBuy.title}</strong></div>
-            <span>{shortDate(groupBuy.opensAt)} – {shortDate(groupBuy.closesAt)} · {dday(groupBuy, now)}</span>
+            <span>{shortDate(groupBuy.opensAt)} – {shortDate(groupBuy.closesAt)}{dday(groupBuy, now) ? ` · ${dday(groupBuy, now)}` : ""}</span>
           </div>
           <dl className="gbx-list-stats">
             <div><dt>주문</dt><dd>{orderCount}</dd></div>
@@ -152,7 +154,7 @@ function DetailPage({ state, groupBuyId, initialTab }: { state: GroupBuyState; g
     <header className="gbx-head detail">
       <div>
         <div className="gbx-title"><StatusPill status={groupBuyStatus(groupBuy, now)} /><h1>{groupBuy.title}</h1></div>
-        <p className="gbx-meta">{longDateTime(groupBuy.opensAt)} – {longDateTime(groupBuy.closesAt)} · <b>{dday(groupBuy, now)}</b> · 주문 {live.length}건 · 매출 <b className="red">{won(live.reduce((sum, order) => sum + order.total, 0))}</b></p>
+        <p className="gbx-meta">{longDateTime(groupBuy.opensAt)} – {longDateTime(groupBuy.closesAt)}{dday(groupBuy, now) ? <> · <b>{dday(groupBuy, now)}</b></> : null} · 주문 {live.length}건 · 매출 <b className="red">{won(live.reduce((sum, order) => sum + order.total, 0))}</b></p>
       </div>
       <div className="gbx-head-actions">
         <button type="button" className="gbx-btn" onClick={() => copy(orderLinkUrl(groupBuy.slug), "주문서 링크")}><Link2 />주문서 링크 복사</button>

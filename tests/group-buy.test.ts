@@ -164,13 +164,14 @@ test("마약 팬츠: 16 combos, wide superlong forces L, slim forces black, 54,8
   const wideSuper = normalizeSelection(product, { 종류: "와이드", 기장: "슈퍼롱" });
   assert.equal(wideSuper.selection.사이즈, "L");
   assert.equal(wideSuper.hints.사이즈, "와이드 슈퍼롱은 L 사이즈만 있어요");
-  assert.deepEqual(axisState(product, 2, wideSuper.selection).values.map((v) => v.exists), [false, true]);
+  const exists = (index: number, selection: Record<string, string>) => Object.fromEntries(axisState(product, index, selection).values.map((v) => [v.value, v.exists]));
+  assert.deepEqual(exists(2, wideSuper.selection), { FREE: false, L: true });
   assert.equal(wideSuper.selection.컬러, undefined);
 
   const slim = normalizeSelection(product, { 종류: "슬림", 기장: "롱", 사이즈: "L" });
   // 컬러는 고르는 순간 담기므로 슬림이어도 자동으로 고르지 않는다. 멜란지만 비활성화된다.
   assert.equal(slim.selection.컬러, undefined);
-  assert.deepEqual(axisState(product, 3, slim.selection).values.map((v) => v.exists), [true, false]);
+  assert.deepEqual(exists(3, slim.selection), { 블랙: true, 멜란지: false });
   assert.equal(resolveOption(product, { ...slim.selection, 컬러: "블랙" })?.name, "슬림 롱 L 블랙");
 
   // 종류를 바꾸면 존재하지 않게 된 뒤 선택은 정리된다 (와이드 … 멜란지 → 슬림으로 바꾸면 사이즈는 유지, 멜란지는 지워짐)
