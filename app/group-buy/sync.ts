@@ -151,7 +151,7 @@ export function applyVersions(versions: Versions, changes: Changes, updated: Ver
 
 /** 고객 화면용 공구: 재고 수량은 감추고 품절 여부만 남긴다. */
 export function publicGroupBuy(groupBuy: GroupBuy): GroupBuy {
-  const hide = (option: GbOption): GbOption => ({ ...option, stockQty: null, orderedQty: 0, lowStockAlert: 0 });
+  const hide = ({ carryFrom: _carry, ...option }: GbOption): GbOption => { void _carry; return { ...option, stockQty: null, orderedQty: 0, lowStockAlert: 0 }; };
   return { ...groupBuy, products: groupBuy.products.map((product) => ({ ...product, options: product.options.map(hide) })) };
 }
 

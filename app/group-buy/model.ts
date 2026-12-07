@@ -3,7 +3,7 @@ import { normalizePhoneNumber } from "../dashboard-v2/shipping-parser";
 import { createShippingWorkbook, createWorkbook } from "../dashboard-v2/workbook";
 import type { OrderStatus } from "../dashboard-v2/types";
 import { findOption, isSoldOut, priceCart, remainingStock, shortageOf, totalsFor, type PricedCart } from "./pricing";
-import type { CartLine, CustomerInput, GbOrder, GbOrderEvent, GbOrderItem, GbStockLog, GroupBuy, GroupBuyState, GroupBuyStatus } from "./types";
+import type { CartLine, CustomerInput, GbOption, GbOrder, GbOrderEvent, GbOrderItem, GbStockLog, GroupBuy, GroupBuyState, GroupBuyStatus } from "./types";
 
 // Prototype "server". In production these become Supabase RPCs: the customer
 // site may call only getPublicGroupBuy / submitOrder / lookupOrders, and each
@@ -456,7 +456,7 @@ export function adjustStock(state: GroupBuyState, groupBuyId: string, optionId: 
   return {
     ...state,
     stockLogs: [{ id: uid(), optionId, change, reason: "수동 조정" as const, note: note.trim(), orderId: null, createdAt: iso(now) }, ...state.stockLogs],
-    groupBuys: state.groupBuys.map((item) => item.id !== groupBuyId ? item : { ...item, products: item.products.map((product) => ({ ...product, options: product.options.map((option) => option.id === optionId ? { ...option, stockQty } : option) })) }),
+    groupBuys: state.groupBuys.map((item) => item.id !== groupBuyId ? item : { ...item, products: item.products.map((product) => ({ ...product, options: product.options.map((option) => option.id === optionId ? withoutManualCarry({ ...option, stockQty }, option.stockQty) : option) })) }),
   };
 }
 
@@ -621,8 +621,61 @@ export function createGroupBuy(state: GroupBuyState, now = new Date()) {
 export function duplicateGroupBuy(state: GroupBuyState, groupBuyId: string, now = new Date()) {
   const source = getGroupBuy(state, groupBuyId);
   const fresh = newGroupBuy(now);
-  const groupBuy: GroupBuy = { ...source, id: fresh.id, slug: fresh.slug, title: `${source.title} (복제)`, status: "draft", statusSetAt: fresh.statusSetAt, opensAt: fresh.opensAt, closesAt: fresh.closesAt, createdAt: fresh.createdAt, products: source.products.map((product) => ({ ...product, id: uid(), detailBlocks: product.detailBlocks.map((block) => ({ ...block, id: uid() })), options: product.options.map((option) => ({ ...option, id: uid(), orderedQty: 0 })) })) };
+  // 재고를 관리하는 옵션은 원본 옵션과 연결한다. 재고는 원본의 지금 남은 재고로 시작하고, 원본이 마감되면 그때 남은 재고로 확정된다.
+  const copyOption = (option: GbOption): GbOption => {
+    const { carryFrom: _ignored, ...rest } = option;
+    void _ignored;
+    return option.stockQty == null
+      ? { ...rest, id: uid(), orderedQty: 0 }
+      : { ...rest, id: uid(), orderedQty: 0, stockQty: remainingStock(option), carryFrom: { groupBuyId: source.id, optionId: option.id } };
+  };
+  const groupBuy: GroupBuy = { ...source, id: fresh.id, slug: fresh.slug, title: `${source.title} (복제)`, status: "draft", statusSetAt: fresh.statusSetAt, opensAt: fresh.opensAt, closesAt: fresh.closesAt, createdAt: fresh.createdAt, products: source.products.map((product) => ({ ...product, id: uid(), detailBlocks: product.detailBlocks.map((block) => ({ ...block, id: uid() })), options: product.options.map(copyOption) })) };
   return { state: { ...state, groupBuys: [groupBuy, ...state.groupBuys] }, groupBuyId: groupBuy.id };
+}
+
+/** 이 공구의 재고가 아직 원본 공구 재고를 따라가는 중이면 원본 공구와 연결된 옵션 수. */
+export function carrySource(state: GroupBuyState, groupBuy: GroupBuy) {
+  const linked = groupBuy.products.flatMap((product) => product.options).filter((option) => option.carryFrom);
+  if (!linked.length) return null;
+  const source = state.groupBuys.find((item) => item.id === linked[0].carryFrom!.groupBuyId) ?? null;
+  return source ? { source, count: linked.length } : null;
+}
+
+/**
+ * 복제본 재고 정리(서버가 관리자 데이터를 줄 때 실행). orderedQty가 전체 주문으로 계산된 state를 받는다.
+ * - 원본이 마감됐거나, 복제본이 시작됐거나 주문이 들어왔으면: 원본의 남은 재고로 확정하고 연결을 끊는다(저장 필요).
+ * - 원본이 없어졌거나 원본 옵션이 무제한이 됐으면: 지금 재고 그대로 두고 연결만 끊는다(저장 필요).
+ * - 그 밖에는: 원본의 지금 남은 재고를 보여 주기만 한다(저장하지 않음).
+ * 돌려주는 settled = 저장해야 하는 공구 id.
+ */
+export function settleCarriedStock(state: GroupBuyState, now = new Date()): { state: GroupBuyState; settled: string[] } {
+  const settled: string[] = [];
+  const options = new Map(state.groupBuys.flatMap((groupBuy) => groupBuy.products.flatMap((product) => product.options.map((option) => [option.id, { groupBuy, option }] as const))));
+  const groupBuys = state.groupBuys.map((groupBuy) => {
+    if (!groupBuy.products.some((product) => product.options.some((option) => option.carryFrom))) return groupBuy;
+    const started = groupBuyStatus(groupBuy, now) !== "draft" || groupBuy.products.some((product) => product.options.some((option) => option.orderedQty > 0));
+    let changed = false;
+    const products = groupBuy.products.map((product) => ({ ...product, options: product.options.map((option): GbOption => {
+      if (!option.carryFrom) return option;
+      const { carryFrom, ...rest } = option;
+      const found = options.get(carryFrom.optionId);
+      if (!found || found.groupBuy.id !== carryFrom.groupBuyId || found.option.stockQty == null) { changed = true; return rest; }
+      const remaining = remainingStock(found.option);
+      if (started || groupBuyStatus(found.groupBuy, now) === "closed") { changed = true; return { ...rest, stockQty: remaining }; }
+      return { ...option, stockQty: remaining };
+    }) }));
+    if (changed) settled.push(groupBuy.id);
+    return { ...groupBuy, products };
+  });
+  return { state: { ...state, groupBuys }, settled };
+}
+
+/** 재고를 직접 고친 옵션은 원본 공구 재고 따라가기를 끈다. */
+function withoutManualCarry(option: GbOption, stockBefore: number | null | undefined): GbOption {
+  if (!option.carryFrom || option.stockQty === stockBefore) return option;
+  const { carryFrom: _ignored, ...rest } = option;
+  void _ignored;
+  return rest;
 }
 
 /** 설정 저장. 주문 수량(orderedQty)은 화면이 아니라 저장된 값을 유지하고, 주문이 있는 옵션은 삭제할 수 없다. */
@@ -640,6 +693,7 @@ export function saveGroupBuy(state: GroupBuyState, draft: GroupBuy) {
   if (options.some((option) => option.stockQty != null && (!Number.isInteger(option.stockQty) || option.stockQty < 0))) throw new GroupBuyError("INVALID", "재고 수량은 0 이상의 정수로 입력하세요.");
   if (groupBuyStatus(draft) === "open" && (!draft.bankName.trim() || !draft.bankAccount.trim() || !draft.bankHolder.trim())) throw new GroupBuyError("INVALID", "진행 상태로 바꾸려면 입금 계좌를 입력하세요.");
   const ordered = new Map(current.products.flatMap((product) => product.options).map((option) => [option.id, option.orderedQty]));
+  const stockBefore = new Map(current.products.flatMap((product) => product.options).map((option) => [option.id, option.stockQty]));
   const kept = new Set(options.map((option) => option.id));
   const usedOptionIds = new Set(state.orders.filter((order) => order.groupBuyId === draft.id && !order.cancelledAt).flatMap((order) => order.items.map((item) => item.optionId)));
   const removedInUse = [...usedOptionIds].filter((optionId) => !kept.has(optionId));
@@ -647,7 +701,7 @@ export function saveGroupBuy(state: GroupBuyState, draft: GroupBuy) {
   const groupBuy: GroupBuy = {
     ...draft, slug, title: draft.title.trim(),
     discountTiers: draft.discountTiers.filter((tier) => tier.minSubtotal > 0 && tier.amount > 0).sort((a, b) => a.minSubtotal - b.minSubtotal),
-    products: draft.products.map((product) => ({ ...product, name: product.name.trim(), summary: product.summary.trim(), images: product.images.filter((url) => url.trim()), detailBlocks: product.detailBlocks.filter((block) => block.value.trim()), originalPrice: product.originalPrice && product.originalPrice > 0 ? product.originalPrice : null, options: product.options.map((option) => ({ ...option, name: option.name.trim(), orderedQty: ordered.get(option.id) ?? 0 })) })),
+    products: draft.products.map((product) => ({ ...product, name: product.name.trim(), summary: product.summary.trim(), images: product.images.filter((url) => url.trim()), detailBlocks: product.detailBlocks.filter((block) => block.value.trim()), originalPrice: product.originalPrice && product.originalPrice > 0 ? product.originalPrice : null, options: product.options.map((option) => withoutManualCarry({ ...option, name: option.name.trim(), orderedQty: ordered.get(option.id) ?? 0 }, stockBefore.get(option.id))) })),
   };
   return { ...state, groupBuys: state.groupBuys.map((item) => item.id === groupBuy.id ? groupBuy : item) };
 }

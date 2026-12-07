@@ -7,7 +7,7 @@ import { takeDeletedGroupBuy, ToastContext, useCopy, useRun, type Toast } from "
 import { ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, CopyPlus, Download, Link2, MessageSquareText, Minus, Plus, RotateCcw, Search, Truck, Upload, X } from "lucide-react";
 import { Shell } from "../dashboard-v2/shell";
 import {
-  adjustStock, allOrdersWorkbook, ORDER_STAGE_LABEL, orderStage, stockWorkbook, type OrderStage, cancelOrder, confirmPayments, COURIERS, createGroupBuy, differenceSmsText, duplicateGroupBuy, editOrderDelivery, editOrderItems, exportReadyOrders,
+  adjustStock, allOrdersWorkbook, carrySource, ORDER_STAGE_LABEL, orderStage, stockWorkbook, type OrderStage, cancelOrder, confirmPayments, COURIERS, createGroupBuy, differenceSmsText, duplicateGroupBuy, editOrderDelivery, editOrderItems, exportReadyOrders,
   groupBuyStatus, groupBuyStatusLabels, isPrivateGroupBuy, paymentGuideText, reexportOrders, resetLookupPin, restoreGroupBuy, revertPayment, setSellerNote, setTracking, smsHref, statusLabels, stockReport,
   dailyFlow, GroupBuyError, readyAllocation, readyItemsReport, setSoldOut, trackingUrl, type DeliveryFields, type ReadyItemRow, type StockRow,
 } from "./model";
@@ -586,6 +586,7 @@ function StockView({ state, groupBuy }: { state: GroupBuyState; groupBuy: GroupB
   const run = useRun();
   const copy = useCopy();
   const report = stockReport(state, groupBuy);
+  const carry = carrySource(state, groupBuy);
   const byId = new Map(report.map((row) => [row.optionId, row]));
   const [filter, setFilter] = useState<StockFilter>("all");
   const [query, setQuery] = useState("");
@@ -653,6 +654,7 @@ function StockView({ state, groupBuy }: { state: GroupBuyState; groupBuy: GroupB
   ];
 
   return <div className="gbx-stock">
+    {carry ? <p className="gbx-help">재고가 ‘{carry.source.title}’ 공구의 남은 재고를 따라가는 중이에요({carry.count}개 옵션). 그 공구가 마감되면 그때 남은 재고로 확정돼요. 재고를 직접 조정한 옵션은 따라가지 않아요.</p> : null}
     <div className="gbx-kpis">
       {kpi("all", "남은 재고", left.toLocaleString(), `전체 ${total.toLocaleString()}개 중`)}
       {kpi("short", "부족 · 추가 발주", <>{shortQty.toLocaleString()}<em>개</em></>, short.length ? `${short.length}개 옵션` : "부족한 옵션 없음", shortQty ? "red" : "",

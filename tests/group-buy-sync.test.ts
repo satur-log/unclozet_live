@@ -160,3 +160,39 @@ test("관리자 비밀번호(GB_ADMIN_PASSCODE): 설정하면 쿠키 없이는 �
     assert.equal(checkPasscode("test-pass-2"), false);
   } finally { delete process.env.GB_ADMIN_PASSCODE; }
 });
+
+test("서버: 원본 공구가 마감되면 관리자 데이터를 줄 때 복제본 재고를 남은 재고로 확정해 저장한다", async () => {
+  const { duplicateGroupBuy } = await import("../app/group-buy/model");
+  const before = await adminSnapshot();
+  const hour = 60 * 60 * 1000;
+  // 원본: 이미 마감된 공구(재고 10, 주문 3 → 남은 7). 주문은 저장소에 넣어 orderedQty가 서버에서 계산되게 한다.
+  const source = { ...createSeedState().groupBuys[0], id: "gb-carry-source", slug: "carry-source", status: "open" as const,
+    statusSetAt: new Date(Date.now() - 72 * hour).toISOString(), opensAt: new Date(Date.now() - 48 * hour).toISOString(), closesAt: new Date(Date.now() + hour).toISOString() };
+  // 옵션 id는 앞선 시험의 데모 주문과 겹치지 않게 새로 붙인다.
+  const sourceSet = { ...source, products: source.products.map((product, i) => ({ ...product, id: `carry-p-${i}`, options: product.options.map((item, j) => ({ ...item, id: `carry-o-${i}-${j}`, stockQty: i === 0 && j === 0 ? 10 : item.stockQty, orderedQty: 0 })) })) };
+  const option = sourceSet.products[0].options[0];
+  await adminCommit(diffState({ ...before.state, groupBuys: [] }, { ...before.state, groupBuys: [sourceSet] }, noVersions));
+  const seedOrder = { ...createSeedState().orders[0], id: "carry-order", groupBuyId: source.id, cancelledAt: null, items: [{ ...createSeedState().orders[0].items[0], optionId: option.id, quantity: 3 }] };
+  await adminCommit({ groupBuys: [], orders: [{ op: "put", id: seedOrder.id, groupBuyId: source.id, orderNo: "C-1", phone: seedOrder.phone, lookupToken: "carry-token", createdAt: seedOrder.createdAt, data: seedOrder, version: null }], stockLogs: [], lookupLocks: [] });
+
+  // 원본이 진행 중일 때 복제 → 복제본 재고는 남은 7, 저장된 연결은 그대로
+  let snapshot = await adminSnapshot();
+  const copied = duplicateGroupBuy(snapshot.state, source.id);
+  await adminCommit(diffState(snapshot.state, copied.state, snapshot.versions));
+  snapshot = await adminSnapshot();
+  const linked = () => snapshot.state.groupBuys.find((item) => item.id === copied.groupBuyId)!.products[0].options[0];
+  assert.equal(linked().stockQty, 7);
+  assert.ok(linked().carryFrom);
+
+  // 원본 마감(마감 시각을 지나게) → 다음 관리자 데이터에서 확정·저장
+  const closed = { ...snapshot.state.groupBuys.find((item) => item.id === source.id)!, closesAt: new Date(Date.now() - hour).toISOString() };
+  await adminCommit(diffState(snapshot.state, { ...snapshot.state, groupBuys: snapshot.state.groupBuys.map((item) => item.id === source.id ? closed : item) }, snapshot.versions));
+  snapshot = await adminSnapshot();
+  assert.equal(linked().stockQty, 7);
+  assert.equal(linked().carryFrom, undefined);
+  const stored = await backend().groupBuyById(copied.groupBuyId);
+  assert.equal(stored!.products[0].options[0].carryFrom, undefined, "저장소에도 확정");
+  assert.equal(stored!.products[0].options[0].stockQty, 7);
+
+  await adminCommit({ groupBuys: [{ op: "delete", id: source.id }, { op: "delete", id: copied.groupBuyId }], orders: [], stockLogs: [], lookupLocks: [] });
+});

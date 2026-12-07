@@ -1,5 +1,5 @@
 import { pantsGroupBuy } from "../mock";
-import { GroupBuyError, lookupOrders, normalizePhone, submitOrder, validPhone, type SubmitRequest, type SubmitResult } from "../model";
+import { GroupBuyError, lookupOrders, settleCarriedStock, normalizePhone, submitOrder, validPhone, type SubmitRequest, type SubmitResult } from "../model";
 import { diffState, emptyChanges, groupBuySummaries, orderPut, publicOrder, publicState, scopeToGroupBuy, stockLogPut, storedGroupBuy, withOrderedQty, type Changes, type Versions } from "../sync";
 import type { GbOrder, GbStockLog, GroupBuyState } from "../types";
 import { backend } from "./backend";
@@ -35,8 +35,20 @@ const stateOf = (partial: Partial<GroupBuyState>): GroupBuyState => ({ version: 
  * 옵션별 주문 수량(orderedQty)은 서버가 전체 주문으로 계산해 넣는다.
  */
 export async function adminSnapshot(groupBuyId: string | null = null) {
-  const { state: full, versions } = await backend().snapshot();
-  const state = withOrderedQty(full);
+  const { state: full, versions: loaded } = await backend().snapshot();
+  // 복제본 재고: 원본이 마감됐으면 남은 재고로 확정해 저장하고, 아니면 원본의 지금 남은 재고를 보여 준다.
+  const settled = settleCarriedStock(withOrderedQty(full));
+  const state = settled.state;
+  let versions = loaded;
+  if (settled.settled.length) {
+    try {
+      const puts = state.groupBuys.filter((groupBuy) => settled.settled.includes(groupBuy.id)).map((groupBuy) => ({ op: "put" as const, id: groupBuy.id, slug: groupBuy.slug, data: storedGroupBuy(groupBuy), version: loaded.groupBuys[groupBuy.id] ?? null }));
+      const updated = await backend().commit({ ...emptyChanges(), groupBuys: puts });
+      versions = { groupBuys: { ...loaded.groupBuys, ...updated.groupBuys }, orders: loaded.orders };
+    } catch {
+      // 다른 곳에서 먼저 저장했으면 다음에 다시 확정한다. 화면에는 계산한 값을 그대로 보여 준다.
+    }
+  }
   const summaries = groupBuySummaries(state);
   const scoped = scopeToGroupBuy(state, groupBuyId);
   const orderIds = new Set(scoped.orders.map((order) => order.id));

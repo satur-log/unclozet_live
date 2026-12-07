@@ -3,7 +3,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Copy, GripVertical, ImagePlus, Trash2, Type } from "lucide-react";
 import { stashDeletedGroupBuy, ToastContext, useCopy, useRun } from "./admin-v2-shared";
-import { deleteGroupBuy, groupBuyStatus, isStatusOverridden, saveGroupBuy, statusOverrideEndsAt } from "./model";
+import { carrySource, deleteGroupBuy, groupBuyStatus, isStatusOverridden, saveGroupBuy, statusOverrideEndsAt } from "./model";
 import { useRouter } from "next/navigation";
 import { OptionsEditor, SizeChartEditor } from "./options-v2";
 import { uploadProductImage } from "./product-editor";
@@ -211,6 +211,7 @@ export function SettingsV2({ state, groupBuy }: { state: GroupBuyState; groupBuy
   const setProduct = (change: Partial<GbProduct>) => setDraft((current) => ({ ...current, products: current.products.map((item) => item.id === product.id ? { ...item, ...change } : item) }));
   const lockedIds = useMemo(() => new Set(state.orders.filter((order) => order.groupBuyId === groupBuy.id && !order.cancelledAt).flatMap((order) => order.items.map((item) => item.optionId))), [state.orders, groupBuy.id]);
   const orderCount = state.orders.filter((order) => order.groupBuyId === groupBuy.id).length;
+  const carry = carrySource(state, groupBuy);
   const numberField = (value: number | null | undefined, onValue: (value: number | null) => void, placeholder?: string) => <span className="gbs-suffix"><input value={value == null ? "" : String(value)} inputMode="numeric" placeholder={placeholder} onChange={(e) => onValue(e.target.value.trim() === "" ? null : toNumber(e.target.value))} /><em>원</em></span>;
 
   function save() { run((current) => saveGroupBuy(current, draft), "설정을 저장했어요. 고객 화면에 바로 반영돼요."); }
@@ -267,6 +268,7 @@ export function SettingsV2({ state, groupBuy }: { state: GroupBuyState; groupBuy
       <section id="set-options" className="gbs-section">
         <header><span>2</span><div><h2>상품 옵션</h2><p>고객이 고르는 옵션과 조합별 가격·재고예요. 조합 이름이 택배 엑셀 품목명이 돼요.</p></div></header>
         <Field label="상품명" hint="주문 내역·택배 엑셀에 쓰여요" wide><input value={product.name} onChange={(e) => setProduct({ name: e.target.value })} /></Field>
+        {carry ? <p className="gbx-help">재고는 ‘{carry.source.title}’ 공구의 남은 재고를 따라가요. 그 공구가 마감되면 그때 남은 재고가 이 공구 재고로 확정돼요(이 공구를 먼저 시작해도 그 시점에 확정). 재고를 직접 고친 조합은 따라가지 않아요.</p> : null}
         <OptionsEditor product={product} onChange={setProduct} lockedIds={lockedIds} />
         <div className="gbs-sub"><h3>실측 사이즈표 <small>(선택)</small></h3></div>
         <SizeChartEditor product={product} onChange={setProduct} />

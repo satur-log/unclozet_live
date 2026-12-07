@@ -13,6 +13,11 @@ export type GbOption = {
   lowStockAlert: number;
   /** 판매자가 품절로 확정한 옵션. 재고가 모자라도 이 값이 없으면 주문은 계속 받는다(부족분은 추가 발주). */
   soldOut?: boolean;
+  /**
+   * 복제한 공구의 옵션이면 원본 옵션. 원본 공구가 마감되면(또는 이 공구가 먼저 시작되면) 원본의 남은 재고를
+   * 이 옵션의 재고로 확정하고 이 값을 지운다. 그 전까지 재고는 원본의 지금 남은 재고를 따라간다.
+   */
+  carryFrom?: { groupBuyId: string; optionId: string };
   /** 옵션 축이 있는 상품에서 이 조합의 값. 예: { 종류: "슬림", 기장: "숏", 사이즈: "FREE", 컬러: "블랙" } */
   attrs?: Record<string, string>;
 };
