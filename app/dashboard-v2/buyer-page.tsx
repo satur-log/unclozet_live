@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { buyerLookup, settlementSections, submitBuyerOrder, type BuyerStage, type BuyerView, type SettlementSection } from "./buyer";
-import { LOCAL_TEST_STORAGE_KEY, loadMockState, saveMockState } from "./repository";
+import { LOCAL_TEST_STORAGE_KEY, saveMockState } from "./repository";
+import { loadTestState } from "./buyer-demo";
 import type { DashboardState, Settlement } from "./types";
 import { maskAddress, maskName, maskPhone } from "../group-buy/model";
 import { formatPhoneInput } from "../group-buy/ui";
@@ -23,7 +24,7 @@ export const stageText: Record<BuyerStage, { label: string; note: string }> = {
   COMPLETED: { label: "택배 접수", note: "송장 출력이 끝났어요. 곧 받아 보실 수 있어요." },
 };
 
-export function readState(): DashboardState { return loadMockState(window.localStorage, LOCAL_TEST_STORAGE_KEY); }
+export function readState(): DashboardState { return loadTestState(window.localStorage); }
 
 export function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return <label className="gb-field full"><span>{label}</span>{children}{hint ? <small>{hint}</small> : null}</label>;

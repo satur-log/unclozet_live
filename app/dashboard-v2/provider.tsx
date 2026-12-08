@@ -16,6 +16,7 @@ import { hasMeaningfulDashboardChange, isDashboardState, DashboardStorageError, 
 import type { Broadcast, Customer, DashboardState } from "./types";
 import type { BroadcastSummary } from "./summary";
 import { Shell } from "./shell";
+import { seedTestStateIfEmpty } from "./buyer-demo";
 
 // 데이터 원본
 // - shared(운영): Supabase 하나뿐. 브라우저는 /api/dashboard/*로만 읽고 쓰며, 브라우저 복사본을 만들거나 올리지 않는다.
@@ -223,7 +224,8 @@ export function DashboardProvider({ children, mode = "shared" }: { children: Rea
       if (local.error) { setLoadError(storageMessage(local.error)); setSyncStatus("error"); return; }
       backendRef.current = "local";
       setBackend("local");
-      show(local.state ?? createMockState());
+      // /test는 비어 있으면 예시 방송을 넣어 바로 써 볼 수 있게 한다. 운영(shared)·개발용 저장소에는 넣지 않는다.
+      show((testMode ? seedTestStateIfEmpty(local.state, window.localStorage) : local.state) ?? createMockState());
       readyRef.current = true;
       setSyncStatus("local");
     }

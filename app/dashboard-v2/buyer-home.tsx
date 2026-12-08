@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
-import { buyerHome, submitBuyerOrder, type BuyerBroadcast, type BuyerHome, type BuyerOrderCard } from "./buyer";
+import { buyerHome, settlementNotices, submitBuyerOrder, type BuyerBroadcast, type BuyerHome, type BuyerOrderCard } from "./buyer";
 import { BUYER_HOME, broadcastDate, clearHandoff, Field, HANDOFF_KEY, readState, stageText, won } from "./buyer-page";
 import { LOCAL_TEST_STORAGE_KEY, saveMockState } from "./repository";
 import type { Delivery } from "./types";
@@ -23,6 +23,25 @@ type Me = { instagramId: string; last4: string };
 const readMe = (): Me | null => { try { const raw = window.localStorage.getItem(ME_KEY); return raw ? JSON.parse(raw) as Me : null; } catch { return null; } };
 const saveMe = (me: Me) => { try { window.localStorage.setItem(ME_KEY, JSON.stringify(me)); } catch { /* 기억 못 해도 조회는 된다 */ } };
 const forgetMe = () => { try { window.localStorage.removeItem(ME_KEY); } catch { /* 없으면 그만 */ } };
+const shortTime = (value: string) => { const d = new Date(value); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+/** 정산이 올라온 방송 공지. 주문자가 "내 방송 정산이 올라왔나" 바로 알 수 있게 한다. */
+function Notices() {
+  const [list, setList] = useState<ReturnType<typeof settlementNotices>>([]);
+  useEffect(() => {
+    const load = () => { try { setList(settlementNotices(readState()).slice(0, 5)); } catch { setList([]); } };
+    load();
+    const sync = (event: StorageEvent) => { if (event.key === LOCAL_TEST_STORAGE_KEY) load(); };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  if (!list.length) return null;
+  return <section className="bb-notice" aria-label="공지">
+    <h2>공지</h2>
+    <ul>{list.map((item) => <li key={item.id}><b>{broadcastDate(item.createdAt)} 방송</b><span>정산 업데이트 완료{item.settledAt ? ` · ${shortTime(item.settledAt)}` : ""}</span></li>)}</ul>
+  </section>;
+}
+
 const pillClass = { FORM: "todo", REPORTED: "wait", READY: "done", COMPLETED: "done" } as const;
 
 export function BroadcastBuyerHome() {
@@ -93,6 +112,7 @@ export function BroadcastBuyerHome() {
           <p className="gb-help">판매자가 아이디를 조금 다르게 적었을 수 있어요. 내가 주문한 방송이면 눌러서 내 주문을 골라 주세요.</p>
           {dateCards(home.similar)}
         </section> : null}
+        <Notices />
       </> : <>
         <header className="gb-lookup-head"><h1>방송 주문 확인</h1><p>인스타그램 아이디를 한 번만 입력하면 다음부터는 링크만 열어도 내 주문이 바로 보여요.</p></header>
         <form className="gb-lookup-form" onSubmit={find}>
@@ -102,6 +122,7 @@ export function BroadcastBuyerHome() {
           {message ? <p className="gb-error" role="alert">{message}</p> : null}
         </form>
         {home && !home.ok && home.recent.length ? dateCards(home.recent) : null}
+        <Notices />
       </>}
     </div>
   </div>;

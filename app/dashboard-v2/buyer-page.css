@@ -50,3 +50,8 @@
 .bb-ship-pick p { margin: var(--uc-space-4) 0 0; }
 .bb-similar { margin-top: var(--uc-space-28); }
 .bb-similar h2 { margin: 0 0 var(--uc-space-4); font-size: var(--uc-fs-15); }
+.bb-notice { margin-top: var(--uc-space-28); padding: var(--uc-space-14) var(--uc-space-16); background: var(--uc-soft); border-radius: var(--uc-radius-3); }
+.bb-notice h2 { margin: 0 0 var(--uc-space-8); font-size: var(--uc-fs-14); }
+.bb-notice ul { display: grid; gap: var(--uc-space-6); margin: 0; padding: 0; list-style: none; font-size: var(--uc-fs-13); }
+.bb-notice li { display: flex; justify-content: space-between; gap: var(--uc-space-10); flex-wrap: wrap; }
+.bb-notice li span { color: var(--uc-muted); }

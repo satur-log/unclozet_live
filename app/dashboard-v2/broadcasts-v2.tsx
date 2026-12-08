@@ -9,7 +9,8 @@ import {
   registerOrder, renameBroadcast, resolveConflict, restoreOrder, revertToWaiting, saveDraft, sortByReadyTime, saveSettlement, statusLabels, type CustomerSuggestion,
 } from "./model";
 import { analyzeSettlement } from "./settlement";
-import { paymentFor, savePaymentAccount } from "./buyer";
+import { paymentFor, savePaymentAccount, stampSettlement } from "./buyer";
+import { BUYER_DEMO_IDS } from "./buyer-demo";
 import type { Broadcast, Customer, Delivery, Order, OrderStatus } from "./types";
 import { useDashboard } from "./provider";
 import { broadcastSummary, needsReview } from "./summary";
@@ -120,7 +121,7 @@ function BuyerSettings({ basePath }: { basePath: string }) {
   const copy = () => navigator.clipboard.writeText(`${window.location.origin}${link}`).then(() => notify("주문자 확인 링크를 복사했습니다.")).catch(() => notify("클립보드에 접근하지 못했습니다.", true));
   return <section className="gbx-bc-buyer" aria-label="주문자 화면 설정">
     <div className="gbx-bc-buyer-head">
-      <div><h2>주문자 확인 링크</h2><p className="gbx-help">링크 하나로 주문자가 방송 날짜를 골라 정산을 보고 입금·배송정보를 남겨요. 테스트라 이 브라우저에서만 열려요.</p></div>
+      <div><h2>주문자 확인 링크</h2><p className="gbx-help">링크 하나로 주문자가 최근 7일 내 주문을 보고 입금·배송정보를 남겨요. 테스트라 이 브라우저에서만 열려요.</p><p className="gbx-help">예시 아이디: {BUYER_DEMO_IDS.map(([id, last4]) => last4 ? `${id}(뒤 4자리 ${last4})` : `${id}(처음 주문)`).join(", ")}</p></div>
       <div className="gbx-bc-buyer-actions"><a className="gbx-btn" href={link} target="_blank" rel="noreferrer"><ExternalLink />열기</a><button type="button" className="gbx-btn" onClick={copy}><Copy />링크 복사</button></div>
     </div>
     <div className="gbx-bc-pay-line">
@@ -197,7 +198,8 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
   }
   function runSettlement() {
     const errors = analyzeSettlement(current.memoDraft).errors;
-    const saved = commit((state) => saveSettlement(state, current.id, current.memoDraft), current.memoDraft.trim() ? "정산 내용을 분석했습니다." : "정산 입력을 비웠습니다.");
+    // 정산 시각(주문자 화면 공지용)은 /test에서만 남긴다. 운영 방송 데이터는 전과 똑같이 저장된다.
+    const saved = commit((state) => { const next = saveSettlement(state, current.id, current.memoDraft); return basePath === "/test" ? stampSettlement(state, next, current.id) : next; }, current.memoDraft.trim() ? "정산 내용을 분석했습니다." : "정산 입력을 비웠습니다.");
     if (saved && errors[0]) window.requestAnimationFrame(() => selectSettlementError(errors[0]));
   }
   function runOrder() {

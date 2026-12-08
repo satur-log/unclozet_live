@@ -51,6 +51,8 @@ export type Broadcast = {
   settlements: Settlement[];
   settlementErrors: SettlementError[];
   orders: Order[];
+  /** 정산 분석으로 정산 내용이 마지막으로 바뀐 시각. 주문자 화면 공지("정산 업데이트 완료")에 쓴다. */
+  settledAt?: string;
   createdAt: string;
   updatedAt: string;
 };

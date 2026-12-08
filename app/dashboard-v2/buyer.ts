@@ -117,6 +117,25 @@ export function buyerHome(state: DashboardState, instagramId: string, phoneLast4
   return { ok: true, cards, similar, depositorName, needsPhone };
 }
 
+/** 정산 분석 뒤, 정산 내용이 실제로 바뀌었으면 그 방송에 정산 시각을 남긴다(주문자 화면 공지용).
+ *  지금은 /test 방송 내역에서만 부른다. 운영 방송 데이터에는 남기지 않는다. */
+export function stampSettlement(before: DashboardState, after: DashboardState, broadcastId: string, at = new Date().toISOString()): DashboardState {
+  const key = (state: DashboardState) => JSON.stringify(state.broadcasts.find((b) => b.id === broadcastId)?.settlements.map(({ instagramId, total, items }) => [instagramId, total, items]) ?? []);
+  const broadcast = after.broadcasts.find((b) => b.id === broadcastId);
+  if (!broadcast) return after;
+  if (!broadcast.settlements.length) { const { settledAt: _settledAt, ...rest } = broadcast; return { ...after, broadcasts: after.broadcasts.map((b) => b.id === broadcastId ? rest : b) }; }
+  if (key(before) === key(after)) return after;
+  return { ...after, broadcasts: after.broadcasts.map((b) => b.id === broadcastId ? { ...b, settledAt: at } : b) };
+}
+
+/** 주문자 화면 공지. 최근 1주일 방송 중 정산이 올라온 방송을, 정산이 최근에 바뀐 순서로. */
+export function settlementNotices(state: DashboardState, now = new Date()) {
+  const ids = new Set(recentBuyerBroadcasts(state, now).map((item) => item.id));
+  return state.broadcasts.filter((item) => ids.has(item.id))
+    .map((item) => ({ id: item.id, createdAt: item.createdAt, settledAt: item.settledAt ?? null }))
+    .sort((a, b) => (b.settledAt ?? b.createdAt).localeCompare(a.settledAt ?? a.createdAt));
+}
+
 export type SettlementSection = { label: string | null; settlements: Settlement[] };
 const SETTLEMENT_LINE = /^\s*@?([A-Za-z0-9._]+)\s*[:\-–—]\s*.+$/;
 /** "1." "2)" "3번" 처럼 숫자로 시작하는 줄. 숫자 바로 뒤에 숫자가 오면(1.29 같은 금액) 구역으로 보지 않는다. */

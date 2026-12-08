@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buyerHome, buyerLookup, findBuyerBroadcasts, recentBuyerBroadcasts, paymentFor, savePaymentAccount, settlementSections, submitBuyerOrder } from "../app/dashboard-v2/buyer";
+import { buyerHome, stampSettlement, buyerLookup, findBuyerBroadcasts, recentBuyerBroadcasts, paymentFor, savePaymentAccount, settlementSections, submitBuyerOrder } from "../app/dashboard-v2/buyer";
 import { addBroadcast, confirmPreviousInfo, editCustomer, ensureCustomer, orderIssues, saveSettlement } from "../app/dashboard-v2/model";
 import { createMockState } from "../app/dashboard-v2/mock-data";
+import { createBuyerDemoState, seedTestStateIfEmpty } from "../app/dashboard-v2/buyer-demo";
 import { hasMeaningfulDashboardChange, isDashboardState } from "../app/dashboard-v2/repository";
 
 const delivery = { name: "테스트가람", address: "테스트시 가상구 샘플로 0 101호", phone: "010-1234-5678" };
@@ -166,4 +167,47 @@ test("내 주문은 최근 방송의 내 주문을 모두 모으고, 재방문 �
   const again = buyerHome(state, "sangeun", "5678", now);
   assert.ok(again.ok && again.cards.length === 3 && again.similar.length === 0);
   assert.ok(!buyerHome(state, "nobody", "", now).ok);
+});
+
+test("테스트 방송 채우기는 최근 20일 방송 10개에 모든 상태를 넣고, 내 주문에서 바로 쓸 수 있다", () => {
+  const now = new Date("2026-12-08T15:00:00");
+  const state = createBuyerDemoState(now);
+  assert.ok(isDashboardState(state));
+  assert.equal(state.broadcasts.length, 10);
+  const oldest = Math.min(...state.broadcasts.map((b) => new Date(b.createdAt).getTime()));
+  assert.ok(now.getTime() - oldest <= 20 * 86400000);
+  const orders = state.broadcasts.flatMap((b) => b.orders);
+  assert.ok(orders.some((o) => o.status === "WAITING" && !o.delivery));
+  assert.ok(orders.some((o) => o.status === "WAITING" && o.delivery && !o.buyerReport));
+  assert.ok(orders.some((o) => o.status === "WAITING" && o.buyerReport));
+  assert.ok(orders.some((o) => o.status === "READY"));
+  assert.ok(orders.some((o) => o.status === "COMPLETED"));
+  assert.ok(state.broadcasts.every((b) => b.settledAt));
+  const home = buyerHome(state, "sangeun", "0001", now);
+  assert.ok(home.ok);
+  assert.deepEqual(home.cards.map((c) => c.view.stage), ["FORM", "READY"]);
+  assert.equal(home.similar.length, 1);
+  assert.ok(paymentFor(state));
+});
+
+test("운영 정산 분석은 정산 시각을 남기지 않고, /test에서 부르는 stampSettlement만 남긴다", () => {
+  const created = addBroadcast(createMockState(), "방송");
+  const first = saveSettlement(created.state, created.broadcastId, "alpha - 2.09");
+  assert.equal(first.broadcasts[0].settledAt, undefined);
+  const stamped = stampSettlement(created.state, first, created.broadcastId, "2026-12-08T10:00:00.000Z");
+  assert.equal(stamped.broadcasts[0].settledAt, "2026-12-08T10:00:00.000Z");
+  const same = stampSettlement(stamped, saveSettlement(stamped, created.broadcastId, "alpha - 2.09"), created.broadcastId, "2026-12-09T10:00:00.000Z");
+  assert.equal(same.broadcasts[0].settledAt, "2026-12-08T10:00:00.000Z");
+  const cleared = stampSettlement(same, saveSettlement(same, created.broadcastId, ""), created.broadcastId);
+  assert.equal(cleared.broadcasts[0].settledAt, undefined);
+});
+
+test("/test가 비어 있을 때만 예시 방송을 넣고, 이미 있는 테스트 데이터는 건드리지 않는다", () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
+  const seeded = seedTestStateIfEmpty(null, storage)!;
+  assert.equal(seeded.broadcasts.length, 10);
+  assert.ok(store.size === 1);
+  const mine = addBroadcast(createMockState(), "내 테스트").state;
+  assert.equal(seedTestStateIfEmpty(mine, storage), mine);
 });
