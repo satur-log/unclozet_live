@@ -38,6 +38,9 @@ export type Order = {
   conflict: { previous: Delivery; incoming: Delivery; customerId: string } | null;
   /** 주문자가 주문자 화면에서 배송정보와 입금자명을 직접 남긴 기록. 입금 확인은 여전히 판매자가 한다. */
   buyerReport?: BuyerReport;
+  /** 송장(출력 완료 뒤 택배사 송장 엑셀로 등록). 송장번호가 있으면 발송 완료, 없으면 송장 대기로 본다. */
+  courier?: string;
+  trackingNo?: string;
 };
 export type PaymentAccount = { bankName: string; bankAccount: string; bankHolder: string };
 /** instagramId: 주문자가 직접 적은 아이디. 판매자가 정산에 적은 아이디와 다를 때만 남긴다. */

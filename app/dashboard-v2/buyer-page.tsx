@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Search } from "lucide-react";
+import { ExternalLink, Search, Truck } from "lucide-react";
 import { buyerLookup, settlementSections, submitBuyerOrder, type BuyerStage, type BuyerView, type SettlementSection } from "./buyer";
 import { LOCAL_TEST_STORAGE_KEY, saveMockState } from "./repository";
 import { loadTestState } from "./buyer-demo";
 import type { DashboardState, Settlement } from "./types";
-import { maskAddress, maskName, maskPhone } from "../group-buy/model";
+import { maskAddress, maskName, maskPhone, trackingUrl } from "../group-buy/model";
 import { formatPhoneInput } from "../group-buy/ui";
 import { CopyButton, loadPostcodeScript } from "../group-buy/customer";
 import "../group-buy/group-buy.css";
@@ -18,11 +18,17 @@ import "./buyer-page.css";
 
 export const won = (value: number) => `${value.toLocaleString("ko-KR")}원`;
 export const stageText: Record<BuyerStage, { label: string; note: string }> = {
-  FORM: { label: "입금 전", note: "입금하신 뒤 받는 곳을 확인하고 '입금했어요'를 눌러 주세요." },
-  REPORTED: { label: "입금 확인 중", note: "판매자가 입금을 확인하면 발송 준비로 바뀌어요. 그 전까지는 정보를 고칠 수 있어요." },
-  READY: { label: "발송 준비 중", note: "입금이 확인됐어요. 배송정보를 바꾸려면 판매자에게 DM으로 알려 주세요." },
-  COMPLETED: { label: "택배 접수", note: "송장 출력이 끝났어요. 곧 받아 보실 수 있어요." },
+  FORM: { label: "입금 대기", note: "입금하신 뒤 받는 곳을 확인하고 '입금했어요'를 눌러 주세요." },
+  REPORTED: { label: "입금 확인 중", note: "판매자가 입금을 확인하면 출력 대기로 바뀌어요. 그 전까지는 정보를 고칠 수 있어요." },
+  READY: { label: "출력 대기", note: "입금이 확인됐어요. 곧 택배를 보낼 준비를 해요. 배송정보를 바꾸려면 판매자에게 DM으로 알려 주세요." },
+  COMPLETED: { label: "송장 대기", note: "택배 접수 중이에요. 송장번호가 나오면 여기서 배송 조회를 할 수 있어요." },
+  SHIPPED: { label: "발송 완료", note: "택배를 보냈어요. 아래에서 배송 조회를 할 수 있어요." },
 };
+
+/** 발송 완료 주문의 송장번호와 배송 조회 링크. */
+export function TrackingBox({ courier, trackingNo }: { courier: string; trackingNo: string }) {
+  return <section className="gb-tracking bb-tracking"><Truck /><div><span>{courier || "택배"}</span><strong className="mono">{trackingNo}</strong></div><a href={trackingUrl(courier, trackingNo)} target="_blank" rel="noreferrer">배송 조회<ExternalLink /></a></section>;
+}
 
 export function readState(): DashboardState { return loadTestState(window.localStorage); }
 
@@ -185,6 +191,7 @@ export function BroadcastBuyerPage({ broadcastId }: { broadcastId: string }) {
           <div className="gb-pay-row"><span>{view.payment.bankName} · {view.payment.bankHolder}</span><strong className="mono">{view.payment.bankAccount}</strong><CopyButton text={view.payment.bankAccount.replace(/\D/g, "")} label="계좌번호" /></div>
         </section> : payNow ? <p className="bb-saved">입금 계좌는 방송 공지에서 확인해 주세요.</p> : null}
 
+        {order?.trackingNo ? <TrackingBox courier={order.courier ?? ""} trackingNo={order.trackingNo} /> : null}
         {editing ? <form className="gb-lookup-form bb-form" onSubmit={submit}>
           {view.savedDelivery && view.stage === "FORM" ? <p className="bb-saved">지난번 배송정보를 채워 두었어요. 바뀐 곳만 고쳐 주세요.</p> : null}
           <Field label="입금자명"><input value={form.depositorName} onChange={(e) => setForm({ ...form, depositorName: e.target.value })} placeholder="홍길동" /></Field>

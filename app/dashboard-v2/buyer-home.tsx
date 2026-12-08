@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { buyerHome, settlementNotices, submitBuyerOrder, type BuyerBroadcast, type BuyerHome, type BuyerOrderCard } from "./buyer";
-import { BUYER_HOME, broadcastDate, clearHandoff, Field, HANDOFF_KEY, readState, stageText, won } from "./buyer-page";
+import { BUYER_HOME, broadcastDate, clearHandoff, Field, HANDOFF_KEY, readState, stageText, TrackingBox, won } from "./buyer-page";
 import { LOCAL_TEST_STORAGE_KEY, saveMockState } from "./repository";
 import type { Delivery } from "./types";
 import { maskPhone } from "../group-buy/model";
@@ -42,7 +42,7 @@ function Notices() {
   </section>;
 }
 
-const pillClass = { FORM: "todo", REPORTED: "wait", READY: "done", COMPLETED: "done" } as const;
+const pillClass = { FORM: "todo", REPORTED: "wait", READY: "progress", COMPLETED: "progress", SHIPPED: "done" } as const;
 
 export function BroadcastBuyerHome() {
   const router = useRouter();
@@ -179,6 +179,7 @@ function OrderCard({ card, me, depositorName, onSaved }: { card: BuyerOrderCard;
         <div className="gb-pay-row"><span>{payment.bankName} · {payment.bankHolder}</span><strong className="mono">{payment.bankAccount}</strong><CopyButton text={payment.bankAccount.replace(/\D/g, "")} label="계좌번호" /></div>
       </section> : <dl className="bb-total"><dt>총 {settlement.quantity}개</dt><dd>{won(settlement.total)}</dd></dl>}
       <p className="gb-help">{text.note}</p>
+      {order?.trackingNo ? <TrackingBox courier={order.courier ?? ""} trackingNo={order.trackingNo} /> : null}
 
       {stage === "FORM" || (stage === "REPORTED" && editing) ? <form className="gb-lookup-form bb-form" onSubmit={submit}>
         {!editing && known ? <div className="bb-ship-pick">

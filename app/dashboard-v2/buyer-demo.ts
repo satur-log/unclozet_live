@@ -1,3 +1,4 @@
+import { setBroadcastTracking } from "./broadcast-tracking";
 import { submitBuyerOrder, savePaymentAccount } from "./buyer";
 import { addBroadcast, confirmPreviousInfo, exportReadyOrders, saveSettlement } from "./model";
 import { createMockState } from "./mock-data";
@@ -67,6 +68,11 @@ export function createBuyerDemoState(now = new Date()): DashboardState {
     if (entries.some(([, step]) => step === "done")) state = exportReadyOrders(state, id, () => undefined);
     for (const [who, step] of entries) if (step === "ready") confirm(who);
     for (const [who, step] of entries) if (step === "report") report(who);
+    // 10일 넘은 방송의 출력 완료 주문은 송장까지 올라간 발송 완료로, 그보다 최근 것은 송장 대기로 둔다.
+    if (plan.daysAgo >= 10) {
+      const printed = state.broadcasts.find((b) => b.id === id)!.orders.filter((o) => o.status === "COMPLETED");
+      state = setBroadcastTracking(state, id, printed.map((o, index) => ({ orderId: o.id, courier: "CJ대한통운", trackingNo: `6932${String(plan.daysAgo).padStart(2, "0")}${String(index + 1).padStart(6, "0")}` })));
+    }
     state = { ...state, broadcasts: state.broadcasts.map((b) => b.id === id ? { ...b, createdAt: start.toISOString(), settledAt: settled.toISOString(), updatedAt: settled.toISOString() } : b) };
   }
   return state;

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buyerHome, stampSettlement, buyerLookup, findBuyerBroadcasts, recentBuyerBroadcasts, paymentFor, savePaymentAccount, settlementSections, submitBuyerOrder } from "../app/dashboard-v2/buyer";
-import { addBroadcast, confirmPreviousInfo, editCustomer, ensureCustomer, orderIssues, saveSettlement } from "../app/dashboard-v2/model";
+import { addBroadcast, confirmPreviousInfo, editCustomer, ensureCustomer, exportReadyOrders, mergeCustomers, orderIssues, saveSettlement } from "../app/dashboard-v2/model";
+import { broadcastStage, matchBroadcastTracking, setBroadcastTracking } from "../app/dashboard-v2/broadcast-tracking";
 import { createMockState } from "../app/dashboard-v2/mock-data";
 import { createBuyerDemoState, seedTestStateIfEmpty } from "../app/dashboard-v2/buyer-demo";
 import { hasMeaningfulDashboardChange, isDashboardState } from "../app/dashboard-v2/repository";
@@ -95,7 +96,7 @@ test("판매자가 아이디를 틀리게 적어도 비슷한 정산을 고르�
   assert.ok(picked.ok && picked.view.settlement.id === target.id);
   const next = submitBuyerOrder(state, id, "jieun_.k", "", { ...input, typedInstagramId: "@Jieun_.k" }, undefined, target.id);
   const order = next.broadcasts[0].orders.find((o) => o.settlementId === target.id)!;
-  assert.equal(order.instagramId, "jieun");
+  assert.equal(order.instagramId, "jieun_.k"); // 주문자가 고른 아이디로 관리자 화면에도 바로 연결된다.
   assert.equal(order.buyerReport?.instagramId, "jieun_.k");
   assert.ok(isDashboardState(next));
   const same = submitBuyerOrder(state, id, "harin", "", { ...input, typedInstagramId: "harin" });
@@ -210,4 +211,64 @@ test("/test가 비어 있을 때만 예시 방송을 넣고, 이미 있는 테�
   assert.ok(store.size === 1);
   const mine = addBroadcast(createMockState(), "내 테스트").state;
   assert.equal(seedTestStateIfEmpty(mine, storage), mine);
+});
+
+test("판매자가 다른 아이디를 취합하면 주문자는 본래 아이디로 취합된 방송까지 본다", () => {
+  const now = new Date("2026-12-08T12:00:00.000Z");
+  let state = addBroadcast(createMockState(), "방송 A").state;
+  const a = state.broadcasts[0].id;
+  state = saveSettlement(state, a, "gaon - 2.09");
+  const createdB = addBroadcast(state, "방송 B");
+  state = saveSettlement(createdB.state, createdB.broadcastId, "gaon_typo - 1.5");
+  state = { ...state, broadcasts: state.broadcasts.map((b) => ({ ...b, createdAt: "2026-12-07T11:00:00.000Z", settledAt: "2026-12-07T12:00:00.000Z" })) };
+  const before = buyerHome(state, "gaon", "", now);
+  assert.ok(before.ok);
+  assert.equal(before.cards.length, 1);
+  const idOf = (instagramId: string) => state.customers.find((c) => c.instagramId === instagramId)?.id;
+  for (const who of ["gaon", "gaon_typo"]) if (!idOf(who)) state = ensureCustomer(state, who).state;
+  const merged = mergeCustomers(state, idOf("gaon")!, [idOf("gaon_typo")!]);
+  const after = buyerHome(merged, "gaon", "", now);
+  assert.ok(after.ok);
+  assert.equal(after.cards.length, 2);
+});
+
+test("주문자가 다르게 적힌 아이디를 내 것이라고 고르면 주문이 주문자 아이디로 연결된다", () => {
+  const { state, id } = setup();
+  const next = submitBuyerOrder(state, id, "first_buyer", "", { ...input, typedInstagramId: "real_buyer" });
+  const order = next.broadcasts[0].orders.find((o) => o.buyerReport)!;
+  assert.equal(order.instagramId, "real_buyer");
+  assert.equal(order.buyerReport?.instagramId, "real_buyer");
+  assert.ok(isDashboardState(next));
+});
+
+test("방송 주문 4단계와 송장 엑셀 연결", () => {
+  const { state, id } = setup();
+  let next = submitBuyerOrder(state, id, "first_buyer", "", input);
+  const orderId = next.broadcasts[0].orders.find((o) => o.instagramId === "first_buyer")!.id;
+  assert.equal(broadcastStage(next.broadcasts[0].orders.find((o) => o.id === orderId)!), "WAITING");
+  next = confirmPreviousInfo(next, id, orderId);
+  assert.equal(broadcastStage(next.broadcasts[0].orders.find((o) => o.id === orderId)!), "READY");
+  next = exportReadyOrders(next, id, () => undefined);
+  const printed = next.broadcasts[0].orders.find((o) => o.id === orderId)!;
+  assert.equal(broadcastStage(printed), "TRACKING");
+  const matches = matchBroadcastTracking(next.broadcasts[0], [
+    { row: 2, name: "테스트 가람", phone: "01012345678", trackingNo: "111122223333", courier: "CJ대한통운" },
+    { row: 3, name: "없는사람", phone: "010-0000-0000", trackingNo: "999", courier: "CJ대한통운" },
+  ]);
+  assert.deepEqual(matches.map((m) => m.candidates), [[orderId], []]);
+  assert.throws(() => setBroadcastTracking(next, id, [{ orderId: next.broadcasts[0].orders.find((o) => o.id !== orderId)!.id, courier: "CJ대한통운", trackingNo: "1" }]));
+  const shipped = setBroadcastTracking(next, id, [{ orderId, courier: "CJ대한통운", trackingNo: "111122223333" }]);
+  assert.ok(isDashboardState(shipped));
+  assert.equal(broadcastStage(shipped.broadcasts[0].orders.find((o) => o.id === orderId)!), "SHIPPED");
+  const view = buyerLookup(shipped, id, "first_buyer", "5678");
+  assert.ok(view.ok);
+  assert.equal(view.view.stage, "SHIPPED");
+  const cleared = setBroadcastTracking(shipped, id, [{ orderId, courier: "", trackingNo: "" }]);
+  assert.equal(broadcastStage(cleared.broadcasts[0].orders.find((o) => o.id === orderId)!), "TRACKING");
+});
+
+test("예시 방송: 오래된 출력 완료는 발송 완료, 최근 출력 완료는 송장 대기", () => {
+  const state = createBuyerDemoState(new Date("2026-12-08T12:00:00.000Z"));
+  const stages = new Set(state.broadcasts.flatMap((b) => b.orders.map(broadcastStage)));
+  assert.deepEqual([...stages].sort(), ["READY", "SHIPPED", "TRACKING", "WAITING"]);
 });

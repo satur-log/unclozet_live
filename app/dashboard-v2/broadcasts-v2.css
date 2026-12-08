@@ -5,6 +5,7 @@
 /* 목록: 대표 이미지가 없으니 첫 열을 뺀다 */
 .gbx-list-row.gbx-bc-row { grid-template-columns: minmax(0, 1fr) auto 18px; padding-right: var(--uc-space-8); }
 .gbx-bc-stats { grid-template-columns: 52px 64px 64px 64px; }
+.gbx-bc-stats.stages { grid-template-columns: 52px repeat(4, 64px); }
 .gbx-bc-stats dd.red { color: var(--uc-red); }
 
 /* 제목: h1처럼 보이고 누르면 바로 고칠 수 있다 */
@@ -33,7 +34,6 @@
 .gbx-bc-errors span { margin-right: var(--uc-space-2); color: var(--uc-red); font-size: var(--uc-fs-13); font-weight: 600; }
 .gbx-bc-errors button { height: 26px; padding: 0 9px; border: 1px solid var(--uc-red-line); border-radius: var(--uc-radius-3); background: var(--uc-red-soft); color: var(--uc-red); font: inherit; font-size: var(--uc-fs-12); cursor: pointer; }
 .gbx-bc-errors button:hover { border-color: var(--uc-red); }
-.gbx-bc-table small.gbx-bc-buyer { color: var(--uc-ink); }
 .gbx-bc-buyer { margin: var(--uc-space-12) 0 var(--uc-space-16); padding: var(--uc-space-14) var(--uc-space-16); border: 1px solid var(--uc-line); border-radius: var(--uc-radius-3); }
 .gbx-bc-buyer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--uc-space-12); flex-wrap: wrap; }
 .gbx-bc-buyer-head h2 { margin: 0; font-size: var(--uc-fs-15); font-weight: 700; }
@@ -166,3 +166,6 @@ body:has(.gbx-bc) .v2-toast > span { background: none; }
 .gbx-bc-pay-line { display: flex; align-items: center; gap: var(--uc-space-10); flex-wrap: wrap; margin-top: var(--uc-space-10); padding-top: var(--uc-space-10); border-top: 1px solid var(--uc-line-row); font-size: var(--uc-fs-13); }
 .gbx-bc-pay-line > span { color: var(--uc-muted); }
 .gbx-bc-pay-line b { font-weight: 600; }
+.gbx-bc-tracking { margin-bottom: var(--uc-space-16); }
+.gbx-bc-tracking-row { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: var(--uc-space-8); }
+.gbx-bc-tracking-row select, .gbx-bc-tracking-row input { height: 34px; padding: 0 var(--uc-space-10); border: 1px solid var(--uc-line-control); border-radius: var(--uc-radius-3); background: var(--uc-surface); color: var(--uc-ink); font: inherit; font-size: var(--uc-fs-13); }

@@ -1,4 +1,4 @@
-import { customerFor, deliveryIssues, distance, hasSavedDelivery, normalizedDelivery, sameDelivery } from "./model";
+import { customerFor, customerIds, deliveryIssues, distance, hasSavedDelivery, normalizedDelivery, sameDelivery } from "./model";
 import { canonicalInstagramId } from "./shipping-parser";
 import type { Broadcast, DashboardState, Delivery, Order, PaymentAccount, Settlement } from "./types";
 
@@ -6,7 +6,8 @@ import type { Broadcast, DashboardState, Delivery, Order, PaymentAccount, Settle
 // 판매자 화면의 방송 내역 흐름은 그대로 두고, 주문자가 DM 대신 직접 남긴 배송정보를 같은 주문에 채운다.
 // 입금 확인은 여기서 하지 않는다. 주문자 접수는 "입금 전 + 배송정보 있음"으로만 남고, 판매자가 입금 확인을 누른다.
 
-export type BuyerStage = "FORM" | "REPORTED" | "READY" | "COMPLETED";
+/** FORM 입금 대기 · REPORTED 입금 확인 중 · READY 출력 대기 · COMPLETED 송장 대기 · SHIPPED 발송 완료 */
+export type BuyerStage = "FORM" | "REPORTED" | "READY" | "COMPLETED" | "SHIPPED";
 export type BuyerView = {
   broadcast: Broadcast;
   settlement: Settlement;
@@ -99,10 +100,14 @@ export function buyerHome(state: DashboardState, instagramId: string, phoneLast4
   const similar: BuyerBroadcast[] = [];
   let needsPhone = false;
   let locked = false;
+  // 판매자가 고객 관리에서 아이디를 합쳤으면(예: sangeun_ → sangeun) 합쳐진 아이디로 적힌 주문도 내 주문이다.
+  const customer = customerFor(state, key);
+  const mine = new Set(customer ? customerIds(customer) : [key]);
   for (const item of recent) {
     const broadcast = state.broadcasts.find((b) => b.id === item.id)!;
     const settlement = broadcast.settlements.find((s) => canonicalInstagramId(s.instagramId) === key)
-      ?? broadcast.settlements.find((s) => broadcast.orders.some((o) => o.settlementId === s.id && o.buyerReport?.instagramId === key));
+      ?? broadcast.settlements.find((s) => mine.has(canonicalInstagramId(s.instagramId)))
+      ?? broadcast.settlements.find((s) => broadcast.orders.some((o) => o.settlementId === s.id && (mine.has(canonicalInstagramId(o.instagramId)) || (o.buyerReport?.instagramId && mine.has(o.buyerReport.instagramId)))));
     if (!settlement) { if (similarSettlements(broadcast, key).length) similar.push(item); continue; }
     if (knownPhone(broadcast.orders.find((o) => o.settlementId === settlement.id))) needsPhone = true;
     const found = buyerLookup(state, broadcast.id, settlement.instagramId, phoneLast4, settlement.id);
@@ -183,7 +188,7 @@ export function buyerLookup(state: DashboardState, broadcastId: string, instagra
   if (phone && last4 !== phone.slice(-4)) {
     return { ok: false, message: last4 ? "연락처 뒤 4자리가 맞지 않아요. 번호가 바뀌었다면 판매자에게 DM으로 알려 주세요." : "이전에 받은 배송정보가 있어요. 연락처 뒤 4자리를 입력해 주세요." };
   }
-  const stage: BuyerStage = order?.status === "COMPLETED" ? "COMPLETED" : order?.status === "READY" ? "READY" : order?.buyerReport ? "REPORTED" : "FORM";
+  const stage: BuyerStage = order?.status === "COMPLETED" ? order.trackingNo ? "SHIPPED" : "COMPLETED" : order?.status === "READY" ? "READY" : order?.buyerReport ? "REPORTED" : "FORM";
   return { ok: true, view: { broadcast, settlement, order, stage, savedDelivery: phone && order?.delivery ? { ...order.delivery } : null, payment: paymentFor(state) } };
 }
 
@@ -198,13 +203,17 @@ export function submitBuyerOrder(state: DashboardState, broadcastId: string, ins
   const depositorName = input.depositorName.trim().replace(/\s+/g, " ");
   const typed = canonicalInstagramId(input.typedInstagramId ?? "");
   if (!depositorName) throw new Error("입금자명을 입력해 주세요.");
+  // 주문자가 정산 아이디와 다른 자기 아이디로 이 주문을 골랐으면, 주문의 아이디를 주문자 아이디로 바꿔 판매자 화면·고객 정보에 바로 이어지게 한다.
+  // 정산 줄(판매자가 적은 아이디)은 그대로 두고, 판매자 화면에는 "정산 아이디 @…"로 같이 보여준다.
+  const picked = Boolean(typed && typed !== canonicalInstagramId(settlement.instagramId) && !(customerFor(state, typed) && customerIds(customerFor(state, typed)!).includes(canonicalInstagramId(settlement.instagramId))));
+  const ownerId = picked ? typed : order?.instagramId || settlement.instagramId;
   // 저장된 고객 정보와 다르면 판매자 화면의 "고객 정보가 달라요"에서 고르게 한다(기존 흐름 그대로).
-  const customer = customerFor(state, settlement.instagramId);
+  const customer = customerFor(state, ownerId);
   const conflict = customer && hasSavedDelivery(customer) && !sameDelivery(customer.delivery, delivery)
     ? { previous: { ...customer.delivery }, incoming: { ...delivery }, customerId: customer.id } : null;
   const next: Order = {
     id: order?.id ?? crypto.randomUUID(),
-    instagramId: settlement.instagramId,
+    instagramId: ownerId,
     settlementId: settlement.id,
     delivery,
     shippingMessage: input.shippingMessage.trim().replace(/\s+/g, " "),
@@ -213,7 +222,7 @@ export function submitBuyerOrder(state: DashboardState, broadcastId: string, ins
     sourceText: order?.sourceText ?? "",
     extractionWarnings: [],
     conflict,
-    buyerReport: typed && typed !== canonicalInstagramId(settlement.instagramId) ? { depositorName, reportedAt: at, instagramId: typed } : { depositorName, reportedAt: at },
+    buyerReport: picked ? { depositorName, reportedAt: at, instagramId: typed } : { depositorName, reportedAt: at },
   };
   const orders = order ? broadcast.orders.map((item) => item.id === order.id ? next : item) : [...broadcast.orders, next];
   return { ...state, broadcasts: state.broadcasts.map((item) => item.id === broadcast.id ? { ...item, orders, updatedAt: at } : item) };

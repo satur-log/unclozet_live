@@ -55,3 +55,5 @@
 .bb-notice ul { display: grid; gap: var(--uc-space-6); margin: 0; padding: 0; list-style: none; font-size: var(--uc-fs-13); }
 .bb-notice li { display: flex; justify-content: space-between; gap: var(--uc-space-10); flex-wrap: wrap; }
 .bb-notice li span { color: var(--uc-muted); }
+.bb-pill.progress { border: 1px solid var(--uc-ink); background: var(--uc-surface); color: var(--uc-ink); }
+.bb-tracking { margin-top: var(--uc-space-12); }

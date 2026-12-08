@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Plus, Search, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Plus, Search, Upload, X } from "lucide-react";
 import {
   addBroadcast, addCustomerCheck, confirmPreviousInfo, customerCheckCount, customerFor, customerLastOrderedAt, customerStatusLabel, dismissOrderSuggestion, ensureCustomer, linkOrderToCustomer, orderCustomerSuggestions, setCustomerBlocked, deleteBroadcast, deliveryIssues, editOrder, exportReadyOrders, matchOrder, matchingCandidates, orderIssues,
   registerOrder, renameBroadcast, resolveConflict, restoreOrder, revertToWaiting, saveDraft, sortByReadyTime, saveSettlement, statusLabels, type CustomerSuggestion,
@@ -11,6 +11,10 @@ import {
 import { analyzeSettlement } from "./settlement";
 import { paymentFor, savePaymentAccount, stampSettlement } from "./buyer";
 import { BUYER_DEMO_IDS } from "./buyer-demo";
+import { broadcastStage, setBroadcastTracking, STAGE_LABEL, type BroadcastStage } from "./broadcast-tracking";
+import { BroadcastTrackingImport } from "./broadcast-tracking-dialog";
+import { canonicalInstagramId } from "./shipping-parser";
+import { COURIERS } from "../group-buy/model";
 import type { Broadcast, Customer, Delivery, Order, OrderStatus } from "./types";
 import { useDashboard } from "./provider";
 import { broadcastSummary, needsReview } from "./summary";
@@ -75,16 +79,26 @@ function BroadcastListV2({ basePath }: { basePath: string }) {
     {basePath === "/test" ? <BuyerSettings basePath={basePath} /> : null}
     {broadcasts.length ? <ul className="gbx-list">{broadcasts.map((broadcast) => {
       const { waiting, review } = broadcast;
+      // /test는 화면에 방송 전체가 있어서 송장 대기·발송 완료까지 나눠 센다.
+      const full = basePath === "/test" ? state.broadcasts.find((item) => item.id === broadcast.id) : undefined;
+      const stageCount = (stage: BroadcastStage) => full ? full.orders.filter((order) => broadcastStage(order) === stage).length : 0;
       return <li key={broadcast.id}>
         <Link href={broadcastsV2Path(basePath, broadcast.id)} className="gbx-list-row gbx-bc-row">
           <div className="gbx-list-main">
             <div><strong>{broadcast.title}</strong>{review ? <span className="gbx-pill waiting">검토 {review}</span> : null}</div>
           </div>
-          <dl className="gbx-list-stats gbx-bc-stats">
+          <dl className={`gbx-list-stats gbx-bc-stats${full ? " stages" : ""}`}>
             <div><dt>주문</dt><dd>{broadcast.orders}</dd></div>
-            <div><dt>입금 전</dt><dd className={waiting ? "red" : ""}>{waiting}</dd></div>
-            <div><dt>출력 대기</dt><dd>{broadcast.ready}</dd></div>
-            <div><dt>출력 완료</dt><dd className="muted">{broadcast.completed}</dd></div>
+            {full ? <>
+              <div><dt>입금 대기</dt><dd className={waiting ? "red" : ""}>{waiting}</dd></div>
+              <div><dt>출력 대기</dt><dd>{broadcast.ready}</dd></div>
+              <div><dt>송장 대기</dt><dd>{stageCount("TRACKING")}</dd></div>
+              <div><dt>발송 완료</dt><dd className="muted">{stageCount("SHIPPED")}</dd></div>
+            </> : <>
+              <div><dt>입금 전</dt><dd className={waiting ? "red" : ""}>{waiting}</dd></div>
+              <div><dt>출력 대기</dt><dd>{broadcast.ready}</dd></div>
+              <div><dt>출력 완료</dt><dd className="muted">{broadcast.completed}</dd></div>
+            </>}
           </dl>
           <ChevronRight className="gbx-list-arrow" />
         </Link>
@@ -95,7 +109,14 @@ function BroadcastListV2({ basePath }: { basePath: string }) {
 
 // ── 상세 ─────────────────────────────────────────────────
 
-type View = "ALL" | OrderStatus | "ISSUES" | "SUGGESTED";
+type View = "ALL" | OrderStatus | "TRACKING" | "SHIPPED" | "ISSUES" | "SUGGESTED";
+const STAGE_CLASS: Record<BroadcastStage, string> = { WAITING: "waiting", READY: "ready", TRACKING: "tracking", SHIPPED: "shipped" };
+/** /test에서는 공구와 같은 4단계(입금 대기 → 출력 대기 → 송장 대기 → 발송 완료)로 보여준다. 운영은 전처럼 3단계. */
+function OrderPill({ order, stages }: { order: Order; stages: boolean }) {
+  if (!stages) return <StatusPill status={order.status} />;
+  const stage = broadcastStage(order);
+  return <span className={`gbx-pill ${STAGE_CLASS[stage]}`}>{STAGE_LABEL[stage]}</span>;
+}
 
 /** 입금 계좌(방송 공통 설정). 주문자 화면에서 금액·계좌번호를 복사할 수 있게 보여준다. */
 function PaymentModal({ onClose }: { onClose: () => void }) {
@@ -133,6 +154,22 @@ function BuyerSettings({ basePath }: { basePath: string }) {
   </section>;
 }
 
+/** /test 주문 패널의 송장 직접 입력. 엑셀 없이 한 건씩 넣거나 고칠 때 쓴다. */
+function TrackingEditor({ broadcastId, order }: { broadcastId: string; order: Order }) {
+  const { commit } = useDashboard();
+  const [courier, setCourier] = useState(order.courier || COURIERS[0]);
+  const [trackingNo, setTrackingNo] = useState(order.trackingNo ?? "");
+  const save = () => commit((state) => setBroadcastTracking(state, broadcastId, [{ orderId: order.id, courier, trackingNo }]), trackingNo.trim() ? "송장을 등록했습니다. 주문자 화면에 배송 조회가 보여요." : "송장번호를 지웠습니다.");
+  return <div className="gbx-bc-tracking">
+    <div className="gbx-sec-head"><h3>송장</h3><span className="gbx-help">{order.trackingNo ? "발송 완료 · 주문자 화면에서 배송 조회를 할 수 있어요" : "송장 대기 · 송장번호를 넣으면 발송 완료가 돼요"}</span></div>
+    <div className="gbx-bc-tracking-row">
+      <select value={courier} onChange={(e) => setCourier(e.target.value)} aria-label="택배사">{COURIERS.map((item) => <option key={item}>{item}</option>)}</select>
+      <input value={trackingNo} onChange={(e) => setTrackingNo(e.target.value)} placeholder="송장번호" aria-label="송장번호" />
+      <button type="button" className="gbx-btn" onClick={save}>저장</button>
+    </div>
+  </div>;
+}
+
 function EditableTitle({ broadcast }: { broadcast: Broadcast }) {
   const { commit } = useDashboard();
   const [draft, setDraft] = useState(broadcast.title);
@@ -148,6 +185,8 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
   const settlementRef = useRef<HTMLTextAreaElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>("ALL");
+  const stages = basePath === "/test";
+  const [trackingOpen, setTrackingOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [orderOpen, setOrderOpen] = useState(false);
@@ -164,9 +203,9 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
   const list = useMemo(() => {
     if (!broadcast) return [];
     const q = query.trim().toLowerCase();
-    const filtered = broadcast.orders.filter((order) => (view === "ALL" || (view === "SUGGESTED" ? suggestions.has(order.id) : view === "ISSUES" ? needsReview(broadcast, order) : order.status === view))
+    const filtered = broadcast.orders.filter((order) => (view === "ALL" || (view === "SUGGESTED" ? suggestions.has(order.id) : view === "ISSUES" ? needsReview(broadcast, order) : view === "TRACKING" || view === "SHIPPED" ? broadcastStage(order) === view : order.status === view))
       && (!q || order.instagramId.toLowerCase().includes(q) || Boolean(order.delivery?.name.includes(query.trim()))));
-    return view === "READY" || view === "COMPLETED" ? sortByReadyTime(filtered) : filtered;
+    return view === "READY" || view === "COMPLETED" || view === "TRACKING" || view === "SHIPPED" ? sortByReadyTime(filtered) : filtered;
   }, [broadcast, view, query, suggestions]);
 
   if (!broadcast) return <div className="gbx-empty"><strong>방송 작업을 찾을 수 없어요.</strong><Link href={broadcastsV2Path(basePath)}>방송 목록으로</Link></div>;
@@ -176,6 +215,8 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
     WAITING: current.orders.filter((o) => o.status === "WAITING").length,
     READY: current.orders.filter((o) => o.status === "READY").length,
     COMPLETED: current.orders.filter((o) => o.status === "COMPLETED").length,
+    TRACKING: current.orders.filter((o) => broadcastStage(o) === "TRACKING").length,
+    SHIPPED: current.orders.filter((o) => broadcastStage(o) === "SHIPPED").length,
     ISSUES: current.orders.filter((o) => needsReview(current, o)).length,
     SUGGESTED: suggestions.size,
   };
@@ -239,10 +280,13 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
       <div className="gbx-toolbar-actions">
         <button type="button" className="gbx-btn" onClick={() => setOrderOpen(true)}><Plus />신규 주문서 등록</button>
         <button type="button" className="gbx-btn primary" disabled={!counts.READY} onClick={runExport}><Download />출력 대기 엑셀 출력 <b>{counts.READY}</b></button>
+        {stages ? <button type="button" className="gbx-btn" onClick={() => setTrackingOpen(true)}><Upload />송장 엑셀 올리기 <b>{counts.TRACKING}</b></button> : null}
       </div>
     </div>
     <div className="gbx-filters">
-      <div className="gbx-chips" role="tablist" aria-label="주문 상태">{([["ALL", "전체"], ["WAITING", "입금 전"], ["READY", "출력 대기"], ["COMPLETED", "완료"], ["ISSUES", "검토 필요"], ["SUGGESTED", "고객 확인"]] as const).filter(([key]) => key !== "SUGGESTED" || counts.SUGGESTED || view === key).map(([key, label]) =>
+      <div className="gbx-chips" role="tablist" aria-label="주문 상태">{(stages
+        ? [["ALL", "전체"], ["WAITING", "입금 대기"], ["READY", "출력 대기"], ["TRACKING", "송장 대기"], ["SHIPPED", "발송 완료"], ["ISSUES", "검토 필요"], ["SUGGESTED", "고객 확인"]] as const
+        : [["ALL", "전체"], ["WAITING", "입금 전"], ["READY", "출력 대기"], ["COMPLETED", "완료"], ["ISSUES", "검토 필요"], ["SUGGESTED", "고객 확인"]] as const).filter(([key]) => key !== "SUGGESTED" || counts.SUGGESTED || view === key).map(([key, label]) =>
         <button key={key} type="button" role="tab" aria-selected={view === key} className={`${view === key ? "active" : ""} ${key === "ISSUES" && counts.ISSUES ? "warn" : ""}`} onClick={() => setView(key)}>{label}<b>{counts[key]}</b></button>)}</div>
     </div>
 
@@ -257,11 +301,11 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
           const checked = checkedInBroadcast(known, current, order);
           const suggestion = suggestions.get(order.id);
           return <tr key={order.id} className={openId === order.id ? "open" : ""} onClick={() => setOpenId(order.id)}>
-            <td><strong>{order.instagramId || "아이디 미인식"}</strong>{order.buyerReport?.instagramId ? <small className="red" title="주문자가 직접 적은 아이디예요. 정산 아이디가 틀렸다면 주문 정보에서 고쳐 주세요.">주문자 입력 @{order.buyerReport.instagramId}</small> : null}{known && (known.blocked || customerCheckCount(known)) ? <small className="red">{customerStatusLabel(known)}</small> : null}{suggestion ? <small>{suggestion.reason === "phone" ? "연락처 같음" : "혹시"} {suggestion.customers[0].instagramId}{suggestion.customers.length > 1 ? ` 외 ${suggestion.customers.length - 1}` : ""}{suggestion.reason === "id" ? "?" : ""}</small> : null}</td>
+            <td><strong>{order.instagramId || "아이디 미인식"}</strong>{stages && settlement && canonicalInstagramId(settlement.instagramId) !== canonicalInstagramId(order.instagramId) ? <small title="정산에는 이 아이디로 적혀 있어요.">정산 아이디 @{settlement.instagramId}</small> : null}{known && (known.blocked || customerCheckCount(known)) ? <small className="red">{customerStatusLabel(known)}</small> : null}{suggestion ? <small>{suggestion.reason === "phone" ? "연락처 같음" : "혹시"} {suggestion.customers[0].instagramId}{suggestion.customers.length > 1 ? ` 외 ${suggestion.customers.length - 1}` : ""}{suggestion.reason === "id" ? "?" : ""}</small> : null}</td>
             <td>{order.delivery ? <><strong>{order.delivery.name || "성명 누락"}</strong><small>{order.delivery.phone || "연락처 누락"}</small></> : <span className="gbx-muted">주문서 미등록</span>}</td>
             <td className="num">{settlement ? <><strong>{won(settlement.total)}</strong>{settlement.items.length ? <small className="gbx-bc-lines" title={settlement.items.join("\n")}>{settlement.items.join(" · ")}</small> : null}</> : <span className="gbx-muted">—</span>}</td>
             <td className="num">{settlement ? `${settlement.quantity}개` : <span className="gbx-muted">—</span>}</td>
-            <td>{checked ? <span className="gbx-pill tracking" title="입금 전 주문이에요. 이 방송에서 체크했어요.">체크</span> : <StatusPill status={order.status} />}{order.buyerReport && order.status === "WAITING" ? <small className="gbx-bc-buyer" title={order.buyerReport.instagramId ? `주문자가 적은 아이디: @${order.buyerReport.instagramId}` : undefined}>주문자 접수 · 입금자명 {order.buyerReport.depositorName}</small> : null}{!checked && issues.length && order.status !== "COMPLETED" ? <small className="red" title={issues.map((issue) => issue.message).join("\n")}>{issues[0].message}{issues.length > 1 ? ` 외 ${issues.length - 1}` : ""}</small> : null}</td>
+            <td>{checked ? <span className="gbx-pill tracking" title="입금 전 주문이에요. 이 방송에서 체크했어요.">체크</span> : <OrderPill order={order} stages={stages} />}{!checked && issues.length && order.status !== "COMPLETED" ? <small className="red" title={issues.map((issue) => issue.message).join("\n")}>{issues[0].message}{issues.length > 1 ? ` 외 ${issues.length - 1}` : ""}</small> : null}</td>
             <td className="act" onClick={(e) => e.stopPropagation()}>{confirmable(current, order)
               ? <button type="button" className="gbx-btn xs" onClick={() => commit((state) => confirmPreviousInfo(state, current.id, order.id), "입금을 확인하고 출력 대기로 이동했습니다.")}><Check />입금 확인</button>
               : <ChevronRight className="gbx-row-arrow" onClick={() => setOpenId(order.id)} />}</td>
@@ -282,13 +326,14 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
       footer={<><button type="button" className="gbx-btn ghost" onClick={() => setOrderOpen(false)}>취소</button><button type="button" className="gbx-btn primary" disabled={!current.orderDraft.trim()} onClick={runOrder}>주문서 등록</button></>}>
       <textarea className="gbx-bc-order-input" autoFocus value={current.orderDraft} onChange={(event) => commit((state) => saveDraft(state, current.id, "orderDraft", event.target.value))} placeholder={"인스타 아이디: sample.user\n성함: 홍길동\n주소: 서울시 ...\n연락처: 01000000000"} />
     </Modal> : null}
-    {openId ? <OrderPanelV2 key={openId} broadcast={current} orderId={openId} ids={ids} suggestion={suggestions.get(openId)} onNavigate={setOpenId} onClose={() => setOpenId(null)} /> : null}
+    {trackingOpen ? <BroadcastTrackingImport broadcast={current} close={() => setTrackingOpen(false)} /> : null}
+    {openId ? <OrderPanelV2 key={openId} stages={stages} broadcast={current} orderId={openId} ids={ids} suggestion={suggestions.get(openId)} onNavigate={setOpenId} onClose={() => setOpenId(null)} /> : null}
   </>;
 }
 
 // ── 주문 패널 ────────────────────────────────────────────
 
-function OrderPanelV2({ broadcast, orderId, ids, suggestion, onNavigate, onClose }: { broadcast: Broadcast; orderId: string; ids: string[]; suggestion?: CustomerSuggestion; onNavigate: (id: string) => void; onClose: () => void }) {
+function OrderPanelV2({ stages, broadcast, orderId, ids, suggestion, onNavigate, onClose }: { stages: boolean; broadcast: Broadcast; orderId: string; ids: string[]; suggestion?: CustomerSuggestion; onNavigate: (id: string) => void; onClose: () => void }) {
   const { state, commit } = useDashboard();
   const order = broadcast.orders.find((item) => item.id === orderId);
   const [frozenIds] = useState(ids);
@@ -327,7 +372,7 @@ function OrderPanelV2({ broadcast, orderId, ids, suggestion, onNavigate, onClose
     <div className="gbx-panel-dim" onClick={onClose} aria-hidden="true" />
     <aside className="gbx-panel" role="dialog" aria-modal="true" aria-label={`주문 ${order.instagramId}`}>
       <header className="gbx-panel-head">
-        <div><span className="gbx-mono">@{order.instagramId || "아이디 미인식"}</span>{checkedInBroadcast(order.instagramId ? customerFor(state, order.instagramId) : undefined, broadcast, order) ? <span className="gbx-pill tracking">체크</span> : <StatusPill status={order.status} />}</div>
+        <div><span className="gbx-mono">@{order.instagramId || "아이디 미인식"}</span>{checkedInBroadcast(order.instagramId ? customerFor(state, order.instagramId) : undefined, broadcast, order) ? <span className="gbx-pill tracking">체크</span> : <OrderPill order={order} stages={stages} />}</div>
         <div className="gbx-panel-nav">
           {index >= 0 ? <span>{index + 1} / {frozenIds.length}</span> : null}
           <button type="button" className="gbx-icon-btn" aria-label="이전 주문 (↑)" title="이전 주문 (↑)" disabled={!prevId} onClick={() => prevId && onNavigate(prevId)}><ChevronLeft className="up" /></button>
@@ -340,7 +385,7 @@ function OrderPanelV2({ broadcast, orderId, ids, suggestion, onNavigate, onClose
         <section className="gbx-hero">
           <div><small>정산금액</small><strong className="red">{settlement ? won(settlement.total) : "—"}</strong></div>
           <div><small>총 갯수</small><strong>{settlement ? `${settlement.quantity}개` : "—"}</strong></div>
-          <p>{settlement ? "정산 주문 연결됨" : "정산 미연결"}{order.buyerReport ? ` · 주문자 접수 · 입금자명 ${order.buyerReport.depositorName}${order.buyerReport.instagramId ? ` · 주문자가 적은 아이디 @${order.buyerReport.instagramId}` : ""}` : order.sourceText ? " · 주문서 등록됨" : order.delivery ? " · 저장된 배송정보 사용" : " · 주문서 미등록"}</p>
+          <p>{settlement ? "정산 주문 연결됨" : "정산 미연결"}{order.buyerReport ? ` · 주문자 접수 · 입금자명 ${order.buyerReport.depositorName}${settlement && canonicalInstagramId(settlement.instagramId) !== canonicalInstagramId(order.instagramId) ? ` · 정산 아이디 @${settlement.instagramId}` : ""}` : order.sourceText ? " · 주문서 등록됨" : order.delivery ? " · 저장된 배송정보 사용" : " · 주문서 미등록"}</p>
         </section>
 
         {issues.length ? <div className="gbx-warn gbx-bc-issues"><b>검토할 항목 {issues.length}개</b>{issues.map((issue, i) => <span key={`${issue.code}-${i}`}>{issue.message}</span>)}</div> : null}
@@ -390,6 +435,7 @@ function OrderPanelV2({ broadcast, orderId, ids, suggestion, onNavigate, onClose
         </section> : null}
 
         <section className="gbx-sec">
+          {stages && order.status === "COMPLETED" ? <TrackingEditor broadcastId={broadcast.id} order={order} /> : null}
           <div className="gbx-sec-head"><h3>주문 정보</h3><span className="gbx-help">{order.status === "READY" ? "출력 대기 상태에서도 수정할 수 있어요" : order.status === "COMPLETED" ? "재출력하려면 출력 대기로 되돌리세요" : confirmable(broadcast, order) ? "저장해도 입금 전으로 남아요. 입금을 확인하면 출력 대기로 가요" : "누락된 정보를 채우면 자동으로 출력 대기가 돼요"}</span></div>
           <div className="gbx-form">
             <label>인스타그램 아이디<input value={instagramId} disabled={!editable} onChange={(e) => setInstagramId(e.target.value)} placeholder="instagram_id" /></label>
