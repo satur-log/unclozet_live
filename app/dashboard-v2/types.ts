@@ -36,7 +36,12 @@ export type Order = {
   sourceText: string;
   extractionWarnings: string[];
   conflict: { previous: Delivery; incoming: Delivery; customerId: string } | null;
+  /** 주문자가 주문자 화면에서 배송정보와 입금자명을 직접 남긴 기록. 입금 확인은 여전히 판매자가 한다. */
+  buyerReport?: BuyerReport;
 };
+export type PaymentAccount = { bankName: string; bankAccount: string; bankHolder: string };
+/** instagramId: 주문자가 직접 적은 아이디. 판매자가 정산에 적은 아이디와 다를 때만 남긴다. */
+export type BuyerReport = { depositorName: string; reportedAt: string; instagramId?: string };
 export type Broadcast = {
   id: string;
   title: string;
@@ -49,7 +54,8 @@ export type Broadcast = {
   createdAt: string;
   updatedAt: string;
 };
-export type DashboardState = { version: 2; broadcasts: Broadcast[]; customers: Customer[] };
+/** payment: 주문자 화면에 보여줄 입금 계좌(방송 공통 설정). */
+export type DashboardState = { version: 2; broadcasts: Broadcast[]; customers: Customer[]; payment?: PaymentAccount };
 export type Issue = { code: string; message: string };
 export type CustomerImportRecord = { instagramId: string; delivery: Delivery; row: number };
 export type CustomerImportSummary = { created: number; updated: number; unchanged: number; total: number };

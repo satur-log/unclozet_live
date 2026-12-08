@@ -33,6 +33,18 @@
 .gbx-bc-errors span { margin-right: var(--uc-space-2); color: var(--uc-red); font-size: var(--uc-fs-13); font-weight: 600; }
 .gbx-bc-errors button { height: 26px; padding: 0 9px; border: 1px solid var(--uc-red-line); border-radius: var(--uc-radius-3); background: var(--uc-red-soft); color: var(--uc-red); font: inherit; font-size: var(--uc-fs-12); cursor: pointer; }
 .gbx-bc-errors button:hover { border-color: var(--uc-red); }
+.gbx-bc-table small.gbx-bc-buyer { color: var(--uc-ink); }
+.gbx-bc-buyer { margin: var(--uc-space-12) 0 var(--uc-space-16); padding: var(--uc-space-14) var(--uc-space-16); border: 1px solid var(--uc-line); border-radius: var(--uc-radius-3); }
+.gbx-bc-buyer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--uc-space-12); flex-wrap: wrap; }
+.gbx-bc-buyer-head h2 { margin: 0; font-size: var(--uc-fs-15); font-weight: 700; }
+.gbx-bc-buyer-head .gbx-help { margin: var(--uc-space-4) 0 0; }
+.gbx-bc-buyer-actions { display: flex; gap: var(--uc-space-6); }
+.gbx-bc-buyer-actions .gbx-btn { height: 32px; padding: 0 11px; font-size: var(--uc-fs-13); text-decoration: none; }
+.gbx-bc-buyer-actions svg { width: 13px; height: 13px; }
+.gbx-bc-pay { display: grid; gap: var(--uc-space-10); }
+.gbx-bc-pay label { display: grid; gap: var(--uc-space-4); font-size: var(--uc-fs-12); color: var(--uc-muted); }
+.gbx-bc-pay input { height: 36px; padding: 0 var(--uc-space-10); border: 1px solid var(--uc-line-control); border-radius: var(--uc-radius-3); background: var(--uc-surface); color: var(--uc-ink); font: inherit; font-size: var(--uc-fs-13); }
+.gbx-bc-pay input:focus { outline: 0; border-color: var(--uc-ink); }
 
 /* 주문 표 */
 .gbx-chips button.warn b { color: var(--uc-red); font-weight: 700; }
@@ -151,3 +163,6 @@ body:has(.gbx-bc) .v2-toast > span { background: none; }
 .gbx-bc-checks { display: grid; gap: var(--uc-space-4); margin: 0 0 var(--uc-space-4); padding: 0; list-style: none; font-size: var(--uc-fs-13); color: var(--uc-text-2); }
 .gbx-bc-checks b { margin-right: var(--uc-space-8); color: var(--uc-ink); font-weight: 600; }
 .gbx-bc-check-note { margin-top: var(--uc-space-10); }
+.gbx-bc-pay-line { display: flex; align-items: center; gap: var(--uc-space-10); flex-wrap: wrap; margin-top: var(--uc-space-10); padding-top: var(--uc-space-10); border-top: 1px solid var(--uc-line-row); font-size: var(--uc-fs-13); }
+.gbx-bc-pay-line > span { color: var(--uc-muted); }
+.gbx-bc-pay-line b { font-weight: 600; }

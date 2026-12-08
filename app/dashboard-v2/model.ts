@@ -242,7 +242,7 @@ export function matchOrder(state: DashboardState, broadcastId: string, orderId: 
   return nextOrder.status === "READY" && nextOrder.delivery ? { ...next, customers: updateCustomer(next, nextOrder.instagramId, nextOrder.delivery, broadcast.createdAt) } : next;
 }
 
-function distance(a: string, b: string) {
+export function distance(a: string, b: string) {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];

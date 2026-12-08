@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Plus, Search, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Plus, Search, X } from "lucide-react";
 import {
   addBroadcast, addCustomerCheck, confirmPreviousInfo, customerCheckCount, customerFor, customerLastOrderedAt, customerStatusLabel, dismissOrderSuggestion, ensureCustomer, linkOrderToCustomer, orderCustomerSuggestions, setCustomerBlocked, deleteBroadcast, deliveryIssues, editOrder, exportReadyOrders, matchOrder, matchingCandidates, orderIssues,
   registerOrder, renameBroadcast, resolveConflict, restoreOrder, revertToWaiting, saveDraft, sortByReadyTime, saveSettlement, statusLabels, type CustomerSuggestion,
 } from "./model";
 import { analyzeSettlement } from "./settlement";
+import { paymentFor, savePaymentAccount } from "./buyer";
 import type { Broadcast, Customer, Delivery, Order, OrderStatus } from "./types";
 import { useDashboard } from "./provider";
 import { broadcastSummary, needsReview } from "./summary";
@@ -70,6 +71,7 @@ function BroadcastListV2({ basePath }: { basePath: string }) {
   }
   return <>
     <header className="gbx-head"><h1>방송 내역</h1><button type="button" className="gbx-btn primary" onClick={create}><Plus />새 방송</button></header>
+    {basePath === "/test" ? <BuyerSettings basePath={basePath} /> : null}
     {broadcasts.length ? <ul className="gbx-list">{broadcasts.map((broadcast) => {
       const { waiting, review } = broadcast;
       return <li key={broadcast.id}>
@@ -93,6 +95,42 @@ function BroadcastListV2({ basePath }: { basePath: string }) {
 // ── 상세 ─────────────────────────────────────────────────
 
 type View = "ALL" | OrderStatus | "ISSUES" | "SUGGESTED";
+
+/** 입금 계좌(방송 공통 설정). 주문자 화면에서 금액·계좌번호를 복사할 수 있게 보여준다. */
+function PaymentModal({ onClose }: { onClose: () => void }) {
+  const { state, commit } = useDashboard();
+  const [draft, setDraft] = useState(paymentFor(state) ?? { bankName: "", bankAccount: "", bankHolder: "" });
+  const save = () => { if (commit((current) => savePaymentAccount(current, draft), "입금 계좌를 저장했습니다.")) onClose(); };
+  return <Modal title="입금 계좌" description="모든 방송의 주문자 화면에 같은 계좌가 보여요. 바뀔 때만 고치면 돼요." onClose={onClose}
+    footer={<><button type="button" className="gbx-btn" onClick={onClose}>취소</button><button type="button" className="gbx-btn primary" onClick={save}>저장</button></>}>
+    <div className="gbx-bc-pay">
+      <label>은행<input value={draft.bankName} onChange={(e) => setDraft({ ...draft, bankName: e.target.value })} placeholder="국민" autoFocus /></label>
+      <label>계좌번호<input value={draft.bankAccount} onChange={(e) => setDraft({ ...draft, bankAccount: e.target.value })} placeholder="000000-00-000000" inputMode="numeric" /></label>
+      <label>예금주<input value={draft.bankHolder} onChange={(e) => setDraft({ ...draft, bankHolder: e.target.value })} placeholder="홍길동" /></label>
+    </div>
+  </Modal>;
+}
+
+/** 방송 내역 위의 주문자 화면 설정. 링크는 방송마다 새로 만들지 않고 하나로 고정한다(주문자가 방송 날짜를 고른다). 아직 테스트(/test)에서만 보인다. */
+function BuyerSettings({ basePath }: { basePath: string }) {
+  const { state, notify } = useDashboard();
+  const [editing, setEditing] = useState(false);
+  const payment = paymentFor(state);
+  const link = `${basePath}/b`;
+  const copy = () => navigator.clipboard.writeText(`${window.location.origin}${link}`).then(() => notify("주문자 확인 링크를 복사했습니다.")).catch(() => notify("클립보드에 접근하지 못했습니다.", true));
+  return <section className="gbx-bc-buyer" aria-label="주문자 화면 설정">
+    <div className="gbx-bc-buyer-head">
+      <div><h2>주문자 확인 링크</h2><p className="gbx-help">링크 하나로 주문자가 방송 날짜를 골라 정산을 보고 입금·배송정보를 남겨요. 테스트라 이 브라우저에서만 열려요.</p></div>
+      <div className="gbx-bc-buyer-actions"><a className="gbx-btn" href={link} target="_blank" rel="noreferrer"><ExternalLink />열기</a><button type="button" className="gbx-btn" onClick={copy}><Copy />링크 복사</button></div>
+    </div>
+    <div className="gbx-bc-pay-line">
+      <span>입금 계좌</span>
+      {payment ? <b>{payment.bankName} {payment.bankAccount} · {payment.bankHolder}</b> : <b className="red">아직 정하지 않았어요</b>}
+      <button type="button" className="gbx-link" onClick={() => setEditing(true)}>{payment ? "변경" : "설정"}</button>
+    </div>
+    {editing ? <PaymentModal onClose={() => setEditing(false)} /> : null}
+  </section>;
+}
 
 function EditableTitle({ broadcast }: { broadcast: Broadcast }) {
   const { commit } = useDashboard();
@@ -217,11 +255,11 @@ function BroadcastDetailV2({ broadcastId, basePath }: { broadcastId: string; bas
           const checked = checkedInBroadcast(known, current, order);
           const suggestion = suggestions.get(order.id);
           return <tr key={order.id} className={openId === order.id ? "open" : ""} onClick={() => setOpenId(order.id)}>
-            <td><strong>{order.instagramId || "아이디 미인식"}</strong>{known && (known.blocked || customerCheckCount(known)) ? <small className="red">{customerStatusLabel(known)}</small> : null}{suggestion ? <small>{suggestion.reason === "phone" ? "연락처 같음" : "혹시"} {suggestion.customers[0].instagramId}{suggestion.customers.length > 1 ? ` 외 ${suggestion.customers.length - 1}` : ""}{suggestion.reason === "id" ? "?" : ""}</small> : null}</td>
+            <td><strong>{order.instagramId || "아이디 미인식"}</strong>{order.buyerReport?.instagramId ? <small className="red" title="주문자가 직접 적은 아이디예요. 정산 아이디가 틀렸다면 주문 정보에서 고쳐 주세요.">주문자 입력 @{order.buyerReport.instagramId}</small> : null}{known && (known.blocked || customerCheckCount(known)) ? <small className="red">{customerStatusLabel(known)}</small> : null}{suggestion ? <small>{suggestion.reason === "phone" ? "연락처 같음" : "혹시"} {suggestion.customers[0].instagramId}{suggestion.customers.length > 1 ? ` 외 ${suggestion.customers.length - 1}` : ""}{suggestion.reason === "id" ? "?" : ""}</small> : null}</td>
             <td>{order.delivery ? <><strong>{order.delivery.name || "성명 누락"}</strong><small>{order.delivery.phone || "연락처 누락"}</small></> : <span className="gbx-muted">주문서 미등록</span>}</td>
             <td className="num">{settlement ? <><strong>{won(settlement.total)}</strong>{settlement.items.length ? <small className="gbx-bc-lines" title={settlement.items.join("\n")}>{settlement.items.join(" · ")}</small> : null}</> : <span className="gbx-muted">—</span>}</td>
             <td className="num">{settlement ? `${settlement.quantity}개` : <span className="gbx-muted">—</span>}</td>
-            <td>{checked ? <span className="gbx-pill tracking" title="입금 전 주문이에요. 이 방송에서 체크했어요.">체크</span> : <StatusPill status={order.status} />}{!checked && issues.length && order.status !== "COMPLETED" ? <small className="red" title={issues.map((issue) => issue.message).join("\n")}>{issues[0].message}{issues.length > 1 ? ` 외 ${issues.length - 1}` : ""}</small> : null}</td>
+            <td>{checked ? <span className="gbx-pill tracking" title="입금 전 주문이에요. 이 방송에서 체크했어요.">체크</span> : <StatusPill status={order.status} />}{order.buyerReport && order.status === "WAITING" ? <small className="gbx-bc-buyer" title={order.buyerReport.instagramId ? `주문자가 적은 아이디: @${order.buyerReport.instagramId}` : undefined}>주문자 접수 · 입금자명 {order.buyerReport.depositorName}</small> : null}{!checked && issues.length && order.status !== "COMPLETED" ? <small className="red" title={issues.map((issue) => issue.message).join("\n")}>{issues[0].message}{issues.length > 1 ? ` 외 ${issues.length - 1}` : ""}</small> : null}</td>
             <td className="act" onClick={(e) => e.stopPropagation()}>{confirmable(current, order)
               ? <button type="button" className="gbx-btn xs" onClick={() => commit((state) => confirmPreviousInfo(state, current.id, order.id), "입금을 확인하고 출력 대기로 이동했습니다.")}><Check />입금 확인</button>
               : <ChevronRight className="gbx-row-arrow" onClick={() => setOpenId(order.id)} />}</td>
@@ -300,7 +338,7 @@ function OrderPanelV2({ broadcast, orderId, ids, suggestion, onNavigate, onClose
         <section className="gbx-hero">
           <div><small>정산금액</small><strong className="red">{settlement ? won(settlement.total) : "—"}</strong></div>
           <div><small>총 갯수</small><strong>{settlement ? `${settlement.quantity}개` : "—"}</strong></div>
-          <p>{settlement ? "정산 주문 연결됨" : "정산 미연결"}{order.sourceText ? " · 주문서 등록됨" : order.delivery ? " · 저장된 배송정보 사용" : " · 주문서 미등록"}</p>
+          <p>{settlement ? "정산 주문 연결됨" : "정산 미연결"}{order.buyerReport ? ` · 주문자 접수 · 입금자명 ${order.buyerReport.depositorName}${order.buyerReport.instagramId ? ` · 주문자가 적은 아이디 @${order.buyerReport.instagramId}` : ""}` : order.sourceText ? " · 주문서 등록됨" : order.delivery ? " · 저장된 배송정보 사용" : " · 주문서 미등록"}</p>
         </section>
 
         {issues.length ? <div className="gbx-warn gbx-bc-issues"><b>검토할 항목 {issues.length}개</b>{issues.map((issue, i) => <span key={`${issue.code}-${i}`}>{issue.message}</span>)}</div> : null}

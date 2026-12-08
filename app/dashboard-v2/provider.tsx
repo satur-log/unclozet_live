@@ -274,6 +274,17 @@ export function DashboardProvider({ children, mode = "shared" }: { children: Rea
     };
   }, [testMode, retryCount, localKey]);
 
+  // 브라우저 저장소만 쓸 때(/test), 다른 탭(주문자 화면 등)이 바꾼 내용을 바로 받는다. 안 받으면 다음 저장이 그 내용을 덮어쓴다.
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (backendRef.current !== "local" || event.key !== localKey || !event.newValue) return;
+      const local = readStoredState(localKey);
+      if (local.state) show(local.state);
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [localKey]);
+
   // 저장 전이거나 저장 중이면 창 닫기·새로고침 전에 묻는다.
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {

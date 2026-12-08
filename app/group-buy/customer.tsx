@@ -22,7 +22,7 @@ function CustomerFrame({ children }: { children: React.ReactNode }) {
 
 function Loading() { return <CustomerFrame><p className="gb-center-note">불러오는 중…</p></CustomerFrame>; }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
   return <button type="button" className="gb-copy" onClick={() => void copyText(text).then((ok) => { if (ok) { setDone(true); window.setTimeout(() => setDone(false), 1500); } })} aria-label={`${label} 복사`}>
     {done ? <Check /> : <Copy />}{done ? "복사됨" : "복사"}
@@ -34,7 +34,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 type DaumPostcodeResult = { zonecode: string; roadAddress: string; jibunAddress: string; buildingName: string };
 declare global { interface Window { daum?: { Postcode: new (options: { oncomplete: (data: DaumPostcodeResult) => void }) => { open: () => void } } } }
 
-function loadPostcodeScript(): Promise<void> {
+export function loadPostcodeScript(): Promise<void> {
   if (window.daum?.Postcode) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
