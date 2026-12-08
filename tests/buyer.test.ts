@@ -5,6 +5,7 @@ import { addBroadcast, confirmPreviousInfo, editCustomer, ensureCustomer, export
 import { broadcastStage, matchBroadcastTracking, setBroadcastTracking } from "../app/dashboard-v2/broadcast-tracking";
 import { createMockState } from "../app/dashboard-v2/mock-data";
 import { createBuyerDemoState, seedTestStateIfEmpty } from "../app/dashboard-v2/buyer-demo";
+import { needsReview } from "../app/dashboard-v2/summary";
 import { hasMeaningfulDashboardChange, isDashboardState } from "../app/dashboard-v2/repository";
 
 const delivery = { name: "테스트가람", address: "테스트시 가상구 샘플로 0 101호", phone: "010-1234-5678" };
@@ -208,8 +209,12 @@ test("/test가 비어 있을 때만 예시 방송을 넣고, 이미 있는 테�
   const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
   const seeded = seedTestStateIfEmpty(null, storage)!;
   assert.equal(seeded.broadcasts.length, 10);
-  assert.ok(store.size === 1);
+  assert.equal(store.size, 2);
   const mine = addBroadcast(createMockState(), "내 테스트").state;
+  assert.equal(seedTestStateIfEmpty(mine, storage), mine);
+  // 예시 버전이 바뀌면 한 번만 새 예시로 바꾼다.
+  store.set("unclozet-test-demo-version", "1");
+  assert.equal(seedTestStateIfEmpty(mine, storage)!.broadcasts.length, 10);
   assert.equal(seedTestStateIfEmpty(mine, storage), mine);
 });
 
@@ -271,4 +276,7 @@ test("예시 방송: 오래된 출력 완료는 발송 완료, 최근 출력 완
   const state = createBuyerDemoState(new Date("2026-12-08T12:00:00.000Z"));
   const stages = new Set(state.broadcasts.flatMap((b) => b.orders.map(broadcastStage)));
   assert.deepEqual([...stages].sort(), ["READY", "SHIPPED", "TRACKING", "WAITING"]);
+  const review = state.broadcasts.flatMap((b) => b.orders.filter((o) => needsReview(b, o)));
+  assert.ok(review.length >= 5);
+  assert.ok(state.broadcasts.flatMap((b) => b.orders).filter((o) => broadcastStage(o) === "SHIPPED").length >= 15);
 });
